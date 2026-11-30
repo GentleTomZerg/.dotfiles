@@ -7,6 +7,8 @@
 #   in : one provider cache document, e.g. proxy_providers/airport-1.yaml
 #   out: the overlay, or `{}` when there is nothing to lift
 #   lifted : dns.nameserver, dns.use-hosts, dns.fake-ip-filter, hosts
+#            lists REPLACE base.yaml's rather than merging, so the lift program
+#            re-adds the fake-ip-filter entries base.yaml refuses to lose.
 #   never  : enable, enhanced-mode, fake-ip-range, listen, default-nameserver —
 #            base.yaml already decided these, and base's tls:// resolvers beat the
 #            airport's plaintext ones. Trade-off: README.md §DNS.
@@ -16,13 +18,19 @@
 # ---------------------------------------------------------------------------
 
 . as $sub
+# Mirrors base.yaml's dns.fake-ip-filter — keep the two in sync. A subscription
+# replaces that list instead of extending it, so without this they vanish:
+#   +.lan +.local   mDNS/Bonjour must never be handed a fake IP
+#   +.ts.net        a tailnet name must answer NXDOMAIN, never a fake IP that
+#                   mihomo would then relay through a proxy node
+| ["+.lan", "+.local", "+.ts.net", "+.market.xiaomi.com"] as $base_fake_ip_filter
 | [$sub.dns.nameserver[]?] as $ns
 | {
     "dns": {
       # null, not []: [] would REPLACE base.yaml's nameserver on merge.
       "nameserver": (if ($ns | length) > 0 then ($ns | unique) else null end),
       "use-hosts": $sub.dns."use-hosts",
-      "fake-ip-filter": $sub.dns."fake-ip-filter"
+      "fake-ip-filter": ((($sub.dns."fake-ip-filter" // []) + $base_fake_ip_filter) | unique)
     },
     "hosts": $sub.hosts
   }

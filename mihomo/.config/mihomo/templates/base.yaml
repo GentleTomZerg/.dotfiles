@@ -39,8 +39,12 @@ tun:
     - "any:53"
     - "tcp://any:53"
   auto-route: true
-  auto-redirect: true
+  auto-redirect: true # Linux-only; a no-op on darwin
   auto-detect-interface: true
+  # Tailnet addresses belong to Tailscale, not the proxy. Without this the
+  # tunnel claims them, then `private_ip → 直连` writes them out to the ISP.
+  route-exclude-address:
+    - 100.64.0.0/10
 dns:
   enable: true
   ipv6: true
@@ -48,6 +52,7 @@ dns:
   fake-ip-filter:
     - "+.lan"
     - "+.local"
+    - "+.ts.net"
     - "+.market.xiaomi.com"
   default-nameserver:
     - tls://223.5.5.5
@@ -108,6 +113,11 @@ proxy-groups:
     type: select
     proxies:
       [默认, 香港, 台湾, 日本, 新加坡, 美国, 其它地区, 全部节点, 自动选择, 直连]
+  # DERP relays sit in Hong Kong and the terminal session cares about RTT,
+  # so keep this off 其他's selection.
+  - name: Tailscale
+    type: select
+    proxies: [香港, 日本, 新加坡, 默认, 全部节点, 自动选择, 直连]
   # --- region groups below ---
   - name: 香港
     type: select
@@ -149,6 +159,13 @@ proxy-groups:
     exclude-type: direct
     tolerance: 10
 rules:
+  # Rex runs its own tailnet node in-process, so its relay traffic is plain
+  # HTTPS to *.tailscale.com. Without this it is swept into 其他.
+  - DOMAIN-SUFFIX,tailscale.com,Tailscale
+  # A tailnet IP reaching the tunnel has already failed to route upstream,
+  # so fail loudly instead of leaking it to the ISP as DIRECT.
+  - IP-CIDR,100.64.0.0/10,REJECT,no-resolve
+  - IP-CIDR6,fd7a:115c:a1e0::/48,REJECT,no-resolve
   - RULE-SET,private_ip,直连,no-resolve
   - RULE-SET,github_domain,Github
   - RULE-SET,twitter_domain,Twitter
