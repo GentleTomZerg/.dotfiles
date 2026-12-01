@@ -23,7 +23,9 @@
 #   +.lan +.local   mDNS/Bonjour must never be handed a fake IP
 #   +.ts.net        a tailnet name must answer NXDOMAIN, never a fake IP that
 #                   mihomo would then relay through a proxy node
-| ["+.lan", "+.local", "+.ts.net", "+.market.xiaomi.com"] as $base_fake_ip_filter
+#   +.tailscale.com rex's tsnet dials controlplane over host sockets, so a
+#                   fake IP would stall its control connection in SYN_SENT
+| ["+.lan", "+.local", "+.ts.net", "+.tailscale.com", "+.market.xiaomi.com"] as $base_fake_ip_filter
 | [$sub.dns.nameserver[]?] as $ns
 | {
     "dns": {

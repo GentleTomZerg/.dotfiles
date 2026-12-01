@@ -53,6 +53,10 @@ dns:
     - "+.lan"
     - "+.local"
     - "+.ts.net"
+    # Rex's embedded tsnet dials controlplane.tailscale.com over host sockets,
+    # not through utun6. A fake IP there sits in SYN_SENT and the node never
+    # leaves "starting", so tailscale.com must answer with real addresses.
+    - "+.tailscale.com"
     - "+.market.xiaomi.com"
   default-nameserver:
     - tls://223.5.5.5
