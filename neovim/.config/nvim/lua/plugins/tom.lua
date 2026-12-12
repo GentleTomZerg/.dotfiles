@@ -84,6 +84,26 @@ return {
     },
   },
 
+  --- smart-splits v3: ctrl+hjkl moves through nvim's windows, then through Rex's
+  --- panes. v3 removed mux support from core, so the backend is its own plugin:
+  --- rawnly/smart-splits-backend-rex (community, listed in the smart-splits
+  --- README). This block is the nvim half of the edge hand-off: nvim keeps
+  --- ctrl+hjkl while it still has a window to move to, and the backend calls the
+  --- rex CLI once it has nowhere left to go. The other half is `CLAIMANTS` in
+  --- ~/.config/rex/smart_focus.lua, which has to name nvim for any of this to
+  --- run — and AstroNvim maps the keys whether that list names it or not.
+  --- `move.at_edge = "stop"` matches `wrap = false` on the Rex side: focus stops
+  --- at the edge of the tab instead of wrapping.
+  {
+    "smart-splits-nvim/smart-splits.nvim",
+    version = "^3.0.0",
+    dependencies = { { "rawnly/smart-splits-backend-rex", opts = {} } },
+    opts = {
+      mux = { backend = "smart-splits-backend-rex" },
+      move = { at_edge = "stop" },
+    },
+  },
+
   --- Astrocore plugin
   ---@type LazySpec
   {
