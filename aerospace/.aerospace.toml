@@ -51,7 +51,10 @@ persistent-workspaces = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 [mode.main.binding]
 
     # Launch and capture.
-    alt-enter = 'exec-and-forget open -n -b "com.mitchellh.ghostty"'
+    # Rex runs as one long-lived client against a background server, so this just
+    # brings the app forward (launching it if needed) -- same shape as the Ghostty
+    # line it replaces. No `-n`: a second instance would be a second client.
+    alt-enter = 'exec-and-forget open -b com.superlogical.rex'
     alt-g = 'exec-and-forget open -b "com.google.Chrome"'
     alt-shift-s = 'exec-and-forget screencapture -i -c'
     alt-up = 'volume up'
