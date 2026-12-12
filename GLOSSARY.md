@@ -1,7 +1,7 @@
 # dotfiles
 
-Stowed configuration packages. Only one package has vocabulary of its own, so
-this file is a single glossary rather than a map to several.
+Stowed configuration packages. The packages whose vocabulary is load-bearing get
+a section here; the rest use plain English.
 
 ## mihomo
 
@@ -62,3 +62,21 @@ _Avoid_: provider, feed
 A resolver that used to sit in `user/providers.yaml` and answer before the first
 subscription fetch. Base's `dns:` answers that window now. If old commits
 mention a fallback layer, this is what it was.
+
+## rex
+
+**edge hand-off**:
+The pair of settings that lets one key mean both "next nvim window" and "next
+Rex pane". nvim keeps ctrl+hjkl while it has a window to move to, then hands the
+key back to Rex at the edge (smart-splits.nvim with its Rex backend); Rex only
+yields the key while the program is in `CLAIMANTS`, in
+`rex/.config/rex/smart_focus.lua`. Two halves of one decision: joining the list
+without the hand-back traps the key in a pane, and the hand-back without the
+list never runs. Both halves stop at the edge rather than wrapping: `wrap =
+false` in Rex, `move.at_edge = "stop"` in nvim.
+_Avoid_: passthrough, key forwarding
+
+**claimant**:
+A program in `CLAIMANTS` — it claims ctrl+hjkl instead of Rex taking the key to
+move the focus. Every other program never sees the key.
+_Avoid_: allowed program, exception, keeper
