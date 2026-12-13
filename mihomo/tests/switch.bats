@@ -186,3 +186,26 @@ b" ]
     [[ "$output" == *"unknown path dns.nameserverr"* ]]
     [ ! -f "$STUB_LOG" ]
 }
+
+@test "the build never prompts when zsh has aliased mv and rm to -i (the sourced-from-.zshrc case)" {
+    # `source mio.sh` in an interactive zsh happens AFTER OMZ's common-aliases
+    # set mv='mv -i', and zsh expands aliases while parsing the sourced function
+    # bodies. A bare `mv` then asks "overwrite …? (y/n [n])"; answered no (or
+    # EOF), $overlay stays `{}` and the take is dropped while the build reports
+    # success. Hence `command mv` / `command rm` in lib/.
+    command -v zsh >/dev/null 2>&1 || skip "zsh not installed"
+    printf '{}\n' >"$MIHOMO_STATE/runtime.yaml"
+
+    run zsh -c '
+        alias mv="mv -i"
+        alias rm="rm -i"
+        source "$MIHOMO_PROJECT/lib/common.sh"
+        source "$MIHOMO_PROJECT/lib/take.sh"
+        source "$MIHOMO_PROJECT/lib/build.sh"
+        mi_build
+    '</dev/null
+
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"overwrite"* ]]
+    [[ "$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/runtime.yaml")" == *"airport-a.invalid"* ]]
+}

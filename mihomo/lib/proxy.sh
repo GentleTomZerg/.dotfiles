@@ -131,12 +131,22 @@ function mi_status() {
 }
 
 function mi_start() {
+    local build=1
+    if [[ "${1:-}" == "--no-build" ]]; then
+        build=0
+    fi
+
     if mi_running; then
         mi_warn "mihomo has already started"
         return 1
     fi
 
-    mi_build || return 1
+    # --no-build is for `mio switch NAME`, which already built the very config
+    # this would rebuild; without it every switch built twice (two `mihomo -t`
+    # runs, two writes of $MIHOMO_RUNTIME, and a second set of mv prompts).
+    if (( build )); then
+        mi_build || return 1
+    fi
     mi_require_sudo || return 1
 
     if mi_is_macos; then
@@ -174,7 +184,7 @@ function mi_stop() {
         if svc=$(mi_network_service stop); then
             sudo networksetup -setdnsservers "$svc" Empty
         fi
-        rm -f "$(mi_network_service_record_file)"
+        command rm -f "$(mi_network_service_record_file)"
     fi
     mi_info "mihomo stopped"
 }
@@ -183,7 +193,7 @@ function mi_restart() {
     if mi_running; then
         mi_stop || return 1
     fi
-    mi_start
+    mi_start "$@"
 }
 
 # mi_env on|off|(bare)

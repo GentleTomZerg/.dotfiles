@@ -7,6 +7,12 @@
 # a cache left behind by a subscription you removed cannot leak in. No process
 # control lives here either — start/stop/restart belong to lib/proxy.sh, which
 # keeps every function below unit-testable.
+#
+# Every `mv` and `rm` is written `command mv` / `command rm` on purpose. This
+# file is sourced from an interactive zsh, where OMZ's common-aliases has set
+# `mv='mv -i'`; zsh expands aliases when it parses a function body, so a bare
+# `mv` would prompt "overwrite …? (y/n [n])" and a declined answer would leave
+# $overlay as `{}` — the take silently dropped, with the build still succeeding.
 
 # mi_names_in FILE — every proxy-providers block name in FILE, one per line.
 # shellcheck disable=SC2016  # yq expressions are single-quoted deliberately: $base etc. are yq variables
@@ -143,13 +149,13 @@ function mi_build() {
         [[ -f "$cache" ]] && sub="$cache"
 
         if ! mi_take_validate "$MIHOMO_BASE" "$sub" "$MIHOMO_TAKE"; then
-            rm -rf "$tmpdir"
+            command rm -rf "$tmpdir"
             return 1
         fi
 
         if [[ -f "$cache" ]]; then
             if ! mi_take_overlay "$MIHOMO_BASE" "$cache" "$MIHOMO_TAKE" >"$MIHOMO_STATE/overlay.$p.yaml"; then
-                rm -rf "$tmpdir"
+                command rm -rf "$tmpdir"
                 return 1
             fi
             mi_info "take: $p: $(mi_overlay_summary "$MIHOMO_STATE/overlay.$p.yaml")"
@@ -161,10 +167,10 @@ function mi_build() {
         # Later providers win a conflicting path, so merge in list order.
         if ! yq eval-all 'select(fileIndex == 0) * select(fileIndex == 1)' \
             "$overlay" "$MIHOMO_STATE/overlay.$p.yaml" >"$tmpdir/overlay.next.yaml"; then
-            rm -rf "$tmpdir"
+            command rm -rf "$tmpdir"
             return 1
         fi
-        mv "$tmpdir/overlay.next.yaml" "$overlay"
+        command mv "$tmpdir/overlay.next.yaml" "$overlay"
     done <<<"$providers"
 
     # The active set, and nothing else; `active:` is ours, never mihomo's.
@@ -178,14 +184,14 @@ function mi_build() {
 
     if ! MI_ACTIVE="$json" yq 'del(.active) | .proxy-providers |= with_entries(select(.key as $k | (strenv(MI_ACTIVE) | from_json) | any_c(. == $k)))' \
         "$MIHOMO_PROVIDERS" >"$tmpdir/providers.yaml"; then
-        rm -rf "$tmpdir"
+        command rm -rf "$tmpdir"
         return 1
     fi
 
     if ! yq eval-all 'select(fileIndex == 0) * select(fileIndex == 1) * select(fileIndex == 2)' \
         "$MIHOMO_BASE" "$tmpdir/providers.yaml" "$overlay" >"$tmpdir/runtime.yaml"; then
         mi_warn "failed to merge base, providers and overlay"
-        rm -rf "$tmpdir"
+        command rm -rf "$tmpdir"
         return 1
     fi
 
@@ -194,7 +200,7 @@ function mi_build() {
     if ! diag=$("$MIHOMO_BIN" -t -d "$MIHOMO_HOME" -f "$tmpdir/runtime.yaml" 2>&1); then
         mi_warn "runtime config failed '$MIHOMO_BIN -t'; not written"
         printf '%s\n' "$diag" >&2
-        rm -rf "$tmpdir"
+        command rm -rf "$tmpdir"
         return 1
     fi
 
@@ -211,8 +217,8 @@ function mi_build() {
             "$tmpdir/winners" | sort
     fi
 
-    mv "$tmpdir/runtime.yaml" "$MIHOMO_RUNTIME"
-    rm -rf "$tmpdir"
+    command mv "$tmpdir/runtime.yaml" "$MIHOMO_RUNTIME"
+    command rm -rf "$tmpdir"
 
     mi_info "runtime: $MIHOMO_RUNTIME"
     return 0
@@ -239,21 +245,21 @@ function mi_switch() {
     # proxy-providers survived, and only then replace.
     tmp=$(mktemp "${TMPDIR:-/tmp}/mio.providers.XXXXXX") || return 1
     if ! NAME="$name" yq '.active = [strenv(NAME)]' "$MIHOMO_PROVIDERS" >"$tmp"; then
-        rm -f "$tmp"
+        command rm -f "$tmp"
         mi_warn "could not rewrite $MIHOMO_PROVIDERS; it is untouched"
         return 1
     fi
     if [[ -z "$(mi_names_in "$tmp")" ]]; then
-        rm -f "$tmp"
+        command rm -f "$tmp"
         mi_warn "refusing to write $MIHOMO_PROVIDERS: the rewrite lost every proxy-providers block"
         return 1
     fi
     if ! cat "$tmp" >"$MIHOMO_PROVIDERS"; then
-        rm -f "$tmp"
+        command rm -f "$tmp"
         mi_warn "could not write $MIHOMO_PROVIDERS; it is untouched"
         return 1
     fi
-    rm -f "$tmp"
+    command rm -f "$tmp"
 
     mi_info "active: $name"
     # shellcheck disable=SC2119  # switch always rebuilds the whole active set

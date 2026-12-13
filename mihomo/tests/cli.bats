@@ -115,6 +115,15 @@ setup() {
     [ ! -f "$BATS_TEST_TMPDIR/restarts.log" ]
 }
 
+@test "the switch restart is told not to rebuild the config switch just wrote" {
+    mi_running() { return 0; }
+    mi_restart() { printf '%s\n' "$*" >>"$BATS_TEST_TMPDIR/restarts.log"; }
+
+    run mio switch b
+    [ "$status" -eq 0 ]
+    [ "$(cat "$BATS_TEST_TMPDIR/restarts.log")" = "--no-build" ]
+}
+
 @test "a failed switch does not restart onto a stale config" {
     mi_running() { return 0; }
 

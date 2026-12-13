@@ -50,6 +50,8 @@ function mio() {
 # switch rebuilds its own config; only then does restarting make sense, and only
 # if mihomo is actually up. Keeping the restart here leaves mi_switch free of
 # process control (and therefore testable without one).
+# The restart is told not to rebuild: mi_switch has already written the config
+# for $1, and building it a second time only repeats work and the mv prompts.
 function _mio_switch() {
     mi_switch "$@" || return 1
     if [[ $# -eq 0 ]]; then
@@ -57,7 +59,7 @@ function _mio_switch() {
     fi
     if mi_running; then
         mi_info "restarting with provider $1"
-        mi_restart || return 1
+        mi_restart --no-build || return 1
     fi
 }
 

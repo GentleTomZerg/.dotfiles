@@ -242,3 +242,13 @@ Repo edits that ride along (done):
    the next start, which is why nothing was lost.
 9. **`mio switch` warns about shared group selection only when more than one
    provider block exists**, so the common one-provider case stays quiet.
+10. **`command mv` / `command rm` in `lib/`.** `mio.sh` is sourced from an
+    interactive zsh where OMZ's `common-aliases` has set `mv='mv -i'`; zsh
+    expands aliases while parsing the sourced function bodies, so a bare `mv`
+    prompted "overwrite …? (y/n [n])" on every build. A declined answer left
+    `$overlay` as `{}` — the take silently dropped, the build still reporting
+    success. Pinned by the zsh test in `tests/switch.bats`.
+11. **`mi_start --no-build`.** `mio switch NAME` used to build twice: once in
+    `mi_switch`, once in the `mi_start` that `mi_restart` calls. `_mio_switch`
+    now passes `--no-build`, so one switch is one `mihomo -t` and one write of
+    `$MIHOMO_RUNTIME`. `mio start`/`mio restart` still build.
