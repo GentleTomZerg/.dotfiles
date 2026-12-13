@@ -1,0 +1,12 @@
+# Fixture: what an airport subscription cache looks like on disk.
+dns:
+  enable: true
+  nameserver:
+    - https://airport-a.invalid/api-query
+    - https://doh.pub/dns-query
+  fake-ip-filter:
+    - "*.lan"
+    - "*.linksys.com"
+  use-hosts: true
+hosts:
+  "router-a.example": 192.168.1.1

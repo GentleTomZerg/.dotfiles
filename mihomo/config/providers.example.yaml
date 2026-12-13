@@ -3,7 +3,8 @@
 # ============================================================================
 #
 # Copy to user/providers.yaml (gitignored — the URL carries your token), replace
-# <YOUR_SUBSCRIPTION_URL>, then run startproxy. One block per subscription.
+# <PASTE_SUBSCRIPTION_URL> and name it in `active:`, then run `mio build`.
+# One block per subscription.
 # Every group in base.yaml uses include-all: true, so new nodes need no group edit.
 # See README.md for how the three documents merge.
 # ============================================================================

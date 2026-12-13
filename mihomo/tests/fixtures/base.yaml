@@ -1,0 +1,15 @@
+# Fixture: a trimmed config/base.yaml. Only the keys the tests touch.
+proxy-providers: {}
+mixed-port: 7890
+dns:
+  enable: true
+  use-hosts: false
+  nameserver:
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
+  fake-ip-filter:
+    - "+.lan"
+    - "+.ts.net"
+    - "*.lan"
+hosts:
+  "base.example": 10.0.0.1

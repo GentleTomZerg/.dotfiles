@@ -1,0 +1,4 @@
+# Fixture: the airport's resolvers replace base's wholesale.
+take:
+  - path: dns.nameserver
+    mode: replace

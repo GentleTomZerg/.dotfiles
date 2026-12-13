@@ -61,7 +61,7 @@ alias tk="tmux kill-session -t"
 unalias cp
 
 # My Configurations
-source ~/.config/mihomo/mihomo-api.sh
+source ~/stow/mihomo/mio.sh
 
 # Update pacman mirror list
 function update_pacmirror() {

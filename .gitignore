@@ -3,14 +3,9 @@
 /yazi/.config/yazi/plugins/
 /yazi/.config/yazi/flavors/
 /yazi/.config/yazi/package.toml
-# ignore mihomo related files
-/mihomo/.config/mihomo/cache.db
-/mihomo/.config/mihomo/external-ui/
-/mihomo/.config/mihomo/user/
-/mihomo/.config/mihomo/generated/
-/mihomo/.config/mihomo/proxy_providers/
-/mihomo/.config/mihomo/ui/
-/mihomo/.config/mihomo/rules/
+# mihomo: the only thing never committed is your subscription (it carries a token).
+# Everything derived from it is built into ~/.local/state/mihomo/, outside the repo.
+/mihomo/user/
 # pi - auto-generated files (not managed by stow)
 /pi/.pi/agent/npm/node_modules/
 /pi/.pi/agent/npm/package-lock.json
@@ -32,3 +27,8 @@
 /pi/.pi/agent/missions/
 # pi web-search cache - temp files
 /pi/.pi/agent/web-search-cache/
+
+# mihomo's run-time home until the cutover in mihomo/SPEC.md §8 moves it out of
+# the repo (root-owned cache.db, rules/, ui/, proxy_providers/). Gitignored so a
+# stray `git add -A` can never stage them; the directory disappears afterwards.
+/mihomo/.config/

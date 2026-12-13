@@ -1,0 +1,13 @@
+# Fixture: user/providers.yaml shape. Tokens are fake; nothing here is secret.
+active: [a]
+proxy-providers:
+  a:
+    type: http
+    url: "https://token-a.invalid/subscribe"
+    path: ./proxy_providers/a.yaml
+    interval: 86400
+  b:
+    type: http
+    url: "https://token-b.invalid/subscribe"
+    path: ./proxy_providers/b.yaml
+    interval: 86400

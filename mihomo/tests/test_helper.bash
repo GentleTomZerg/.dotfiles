@@ -1,0 +1,3 @@
+MIHOMO_PROJECT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+export MIHOMO_PROJECT
+export FIXTURES="$BATS_TEST_DIRNAME/fixtures"

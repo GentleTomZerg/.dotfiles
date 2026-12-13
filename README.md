@@ -46,7 +46,7 @@ curl -fsS https://github.com >/dev/null && echo "network ok"
 
 ```bash
 # Formulae (no --cask)
-brew install mihomo yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
+brew install mihomo yq bats-core yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
   btop starship stow lazygit tlrc p7zip lsd
 
 # Casks (require --cask)
@@ -65,7 +65,7 @@ brew link ffmpeg-full imagemagick-full -f --overwrite   # both are keg-only
 **CHECK** —
 
 ```bash
-for f in mihomo yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
+for f in mihomo yq bats-core yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
          btop starship stow lazygit tlrc p7zip lsd; do
   brew list --versions "$f" >/dev/null 2>&1 && echo "OK   $f" || echo "MISS $f"
 done
@@ -87,8 +87,8 @@ sudo pacman -S \
   go-yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch btop \
   starship stow lazygit tldr 7zip unzip lsd
 
-# go-yq is mikefarah's Go yq (installs the `yq` binary) — the repo's startproxy
-# renders config with mikefarah yq syntax, so the Python `yq` wrapper will not do.
+# go-yq is mikefarah's Go yq (installs the `yq` binary) — `mio` renders config
+# with mikefarah yq syntax, so the Python `yq` wrapper will not do.
 
 sudo pacman -S ttf-firacode-nerd ttf-jetbrains-mono-nerd noto-fonts-cjk noto-fonts-emoji
 
@@ -97,6 +97,8 @@ sudo pacman -S \
 
 # AUR
 yay -S mihomo
+# bats-core runs the mio test suite (tests/*.bats); yq is already above
+yay -S bats-core
 yay -S python-pywal16
 ```
 
@@ -142,7 +144,7 @@ cd ~/stow
 # Packages that write run-time state into their own tree.  Stow these with
 # --no-folding, so the target directory stays real and the generated files
 # (rule sets, plugins, caches) never land in the repository.
-stow --no-folding mihomo neovim yazi
+stow --no-folding neovim yazi
 
 # Pure configuration trees.  Folding is safe here, and it makes fewer symlinks.
 stow aerospace dunst electronflags ghostty hyprland i3 ideavimrc kitty \
@@ -156,12 +158,12 @@ stow aerospace dunst electronflags ghostty hyprland i3 ideavimrc kitty \
 
 > Cross-platform packages are inert on the other OS (e.g. `aerospace` on Arch, `hyprland` on macOS) — stow still succeeds; that is expected. If the SSH clone hangs, GitHub's port 22 may be blocked — apply the ssh-port-443 config in [7.2](#72-both--github-over-ssh-port-443) and retry the clone.
 
-> `mihomo` runs as root, so it writes root-owned files (`cache.db`, `rules/`, `ui/`, `proxy_providers/`) into `~/.config/mihomo`. `--no-folding` keeps them out of the repository, and that is all that is needed.
+> `mihomo` is **not** stowed. `~/.config/mihomo` holds only run-time state that mihomo itself creates as root (`cache.db`, `rules/`, `ui/`, `proxy_providers/`); the helper and the config it merges live in this repo at [`mihomo/`](mihomo/README.md). Nothing the repo owns is deployed into the mihomo home, so there is nothing to fold here.
 
 **CHECK** —
 
 ```bash
-for f in ~/.zshrc ~/.config/mihomo/templates/base.yaml ~/.config/nvim ~/.config/rofi \
+for f in ~/.zshrc ~/.config/nvim ~/.config/rofi \
          ~/.config/starship.toml ~/.tmux.conf ~/.config/yazi ~/.wezterm.lua \
          ~/.config/rex/init.lua; do
   test -e "$f" && echo "OK   $f" || echo "MISS $f"
@@ -242,7 +244,7 @@ sudo pacman -S zsh   # if not already installed
 sudo chsh -s /usr/bin/zsh "$USER"
 ```
 
-> Takes effect at the next login. The agent can keep working in the current shell — when the proxy phase needs the mihomo helper functions, source them directly: `source ~/.config/mihomo/mihomo-api.sh`.
+> Takes effect at the next login. The agent can keep working in the current shell — when the proxy phase needs `mio`, source it directly: `source ~/stow/mihomo/mio.sh`.
 
 **CHECK** —
 
@@ -258,58 +260,60 @@ zsh vi-mode is configured in `zshrc/.zshrc`; in the macOS terminal, copy/paste u
 
 ## Phase 4 — Proxy (mihomo)
 
-> The stowed `mihomo` package is the source of truth, and [`mihomo/.config/mihomo/README.md`](mihomo/.config/mihomo/README.md) is the map. `templates/base.yaml` is a publishable skeleton (empty `proxy-providers`, `include-all` groups, TUN + DNS); the real subscription lives in the **gitignored** `user/providers.yaml`, and which of its keys get lifted in the **gitignored** `user/provider-lift.yq`; `startproxy` deep-merges the layers via `yq` into `generated/mihomo-runtime.yaml` and launches mihomo.
+> [`mihomo/README.md`](mihomo/README.md) is the map and [`mihomo/SPEC.md`](mihomo/SPEC.md) the design. `config/base.yaml` is a publishable skeleton (empty `proxy-providers`, `include-all` groups, TUN + DNS); the subscription lives in the **gitignored** `user/providers.yaml`; `config/take.yaml` says which of its keys get lifted. `mio build` merges base + active providers + the lifted overlay with `yq`, hands the result to `mihomo -t`, and writes it to `~/.local/state/mihomo/runtime.yaml` — **outside the repo, because it contains your token**.
+
+> `mio` is a sourced shell function (it must be able to export proxy variables into your shell), so the runbook sources `~/stow/mihomo/mio.sh` explicitly rather than relying on a fresh login.
 
 ### 4.1 Configure the subscription — GATE
 
-> **GATE — ask the human for the mihomo subscription URL** (the airport's subscribe link — it carries a personal token). It is written only to `user/providers.yaml`, which is gitignored: never commit it, never echo it into the runbook log beyond this step.
+> **GATE — ask the human for the mihomo subscription URL** (the airport's subscribe link — it carries a personal token). It is written only to `~/stow/mihomo/user/providers.yaml`, which is gitignored: never commit it, never echo it into the runbook log beyond this step.
 
 ```bash
-if [[ ! -f ~/.config/mihomo/user/providers.yaml ]]; then
-  cp ~/.config/mihomo/templates/providers.example.yaml ~/.config/mihomo/user/providers.yaml
+source ~/stow/mihomo/mio.sh
+if [[ ! -f ~/stow/mihomo/user/providers.yaml ]]; then
+  cp ~/stow/mihomo/config/providers.example.yaml ~/stow/mihomo/user/providers.yaml
 fi
-# The lift rule is yours too; seed it once. startproxy refuses to run without it:
-if [[ ! -f ~/.config/mihomo/user/provider-lift.yq ]]; then
-  cp ~/.config/mihomo/templates/provider-lift.example.yq ~/.config/mihomo/user/provider-lift.yq
-fi
-# Replace <YOUR_SUBSCRIPTION_URL> in the airport-1 block's url: line with the real URL:
-sed -i "s|<YOUR_SUBSCRIPTION_URL>|$SUB_URL|" ~/.config/mihomo/user/providers.yaml
+# Replace the url: placeholder and name the block in active:. Write to a temp
+# file first: `yq -i` rewrites in place and this file is the only copy of your
+# token, so a failing expression must not be able to truncate it.
+p=~/stow/mihomo/user/providers.yaml
+SUB_URL="$SUB_URL" yq '.proxy-providers["airport-1"].url = strenv(SUB_URL)
+                       | .active = ["airport-1"]' "$p" > "$p.new" &&
+  mv "$p.new" "$p"
 ```
 
 **CHECK** —
 
 ```bash
-yq '.proxy-providers | keys' ~/.config/mihomo/user/providers.yaml
-grep -q '<YOUR_SUBSCRIPTION_URL>' ~/.config/mihomo/user/providers.yaml \
-  && echo "placeholder still present!" || echo "providers.yaml ok"
+yq '.proxy-providers | keys, .active' ~/stow/mihomo/user/providers.yaml
+mio switch            # lists the blocks, the active one starred, cache age
 ```
 
-The first command lists your provider(s); the second must print `providers.yaml ok`.
+The first command lists your provider(s) and the active set; the second must show it starred.
 
 ### 4.2 Start the proxy
 
 ```bash
-source ~/.config/mihomo/mihomo-api.sh   # already auto-sourced by .zshrc in zsh; harmless to repeat
-pgrep -x mihomo >/dev/null || startproxy
+mio start
 ```
 
-> `startproxy` will prompt for the sudo password (human types it), renders the runtime config, and on macOS points the system DNS at mihomo's virtual IP (198.18.0.2).
+> `mio start` prompts for the sudo password (human types it), builds the runtime config, and on macOS points the system DNS at mihomo's virtual IP (198.18.0.2) — the network service is detected, not hardcoded.
 
 **CHECK** — all of the above must succeed:
 
 ```bash
-pgrep -x mihomo >/dev/null || startproxy
-statusproxy
+pgrep -x mihomo >/dev/null || mio start
+mio status
 ```
 
-`startproxy` lets curl retry until the controller answers **and then runs the full checks** via `statusproxy`: a blocked site through the proxy, the dashboard, and (macOS) the DNS pointer — so `startproxy` returns 0 only when mihomo is fully working. `statusproxy` is idempotent and safe to re-run anytime; run it again to re-verify a connected proxy once providers/health-checks have settled (e.g. after a node switch).
+`mio start` lets curl retry until the controller answers **and then runs the full check battery** the same way `mio status` does: a blocked site through the proxy, the dashboard, and (macOS) the DNS pointer — so `mio start` exits 0 only when mihomo is fully working. `mio status` is idempotent and safe to re-run anytime; run it again to re-verify a connected proxy once providers/health-checks have settled (e.g. after a node switch).
 
 ### 4.3 Retire the bootstrap proxy
 
 > The iPhone proxy was a stopgap; mihomo now owns proxying (TUN + port 7890).
 
 ```bash
-unsetproxy
+mio env off
 ```
 
 **CHECK** —
@@ -635,8 +639,8 @@ ls /etc/pacman.d/hooks/ | grep -i timeshift
 
 ```bash
 echo "shell:  $SHELL"                                            # expect */zsh
-pgrep -x mihomo >/dev/null || startproxy    # boots mihomo (runs full checks); skipped if already up
-statusproxy                                   # re-verify proxy/dashboard/DNS (idempotent)
+pgrep -x mihomo >/dev/null || mio start    # boots mihomo (runs full checks); skipped if already up
+mio status                                    # re-verify proxy/dashboard/DNS (idempotent)
 test -L ~/.zshrc && test -L ~/.config/nvim && echo "dotfiles: ok"
 # Arch only:
 systemctl is-enabled bluetooth sddm cronie firewalld avahi-daemon  # expect enabled ×5

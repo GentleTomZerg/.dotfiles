@@ -1,0 +1,6 @@
+# Fixture: a second subscription that overlaps provider-a only on dns.nameserver.
+dns:
+  nameserver:
+    - https://airport-b.invalid/api-query
+hosts:
+  "router-b.example": 192.168.2.1

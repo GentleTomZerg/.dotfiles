@@ -13,7 +13,7 @@ if initialize_session "dotfiles"; then
   new_window "ai-agent"
   split_h 50
 
-  window_root "$HOME/stow/mihomo/.config/mihomo"
+  window_root "$HOME/stow/mihomo"
   new_window "mihomo"
 
   window_root "$HOME/stow/tools/Prometheus"

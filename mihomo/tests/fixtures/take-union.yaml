@@ -1,0 +1,10 @@
+# Fixture: the shipped config/take.yaml shape.
+take:
+  - path: dns.nameserver
+    mode: union
+  - path: dns.fake-ip-filter
+    mode: union
+  - path: dns.use-hosts
+    mode: replace
+  - path: hosts
+    mode: union

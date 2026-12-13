@@ -5,23 +5,20 @@ a section here; the rest use plain English.
 
 ## mihomo
 
-**airport**:
-The proxy vendor whose subscription a provider fetches.
-_Avoid_: provider, subscription
-
 **base**:
 The tracked, publishable mihomo config — ports, TUN, sniffer, `dns:`, groups,
-rules. Lives at `templates/base.yaml`.
+rules. Lives at `config/base.yaml`.
 _Avoid_: template, main config
 
 **cache**:
 The document mihomo fetches for a provider and keeps at
-`proxy_providers/<name>.yaml` — the airport's own config. The lift rule's input.
+`~/.config/mihomo/proxy_providers/<name>.yaml` — the airport's own config. The
+take spec's input.
 _Avoid_: provider, provider file
 
 **example**:
-A `templates/*.example.*` file — copied into `user/`, after which the copy is
-that machine's to edit.
+A `config/*.example.*` file — copied into `user/`, after which the copy is that
+machine's to edit.
 _Avoid_: template
 
 **seed** (verb):
@@ -32,25 +29,37 @@ machine's.
 To take a key out of a provider document.
 _Avoid_: extract, override
 
-**lift rule**:
-The yq program that decides which keys of a provider document are lifted.
-Yours: `user/provider-lift.yq`, seeded from
-`templates/provider-lift.example.yq`.
-_Avoid_: override, template-override, tweaks
+**take spec**:
+`config/take.yaml` — the list of paths lifted out of a provider document, each
+with a `mode`. The whole policy surface; there is no yq program to write.
+_Avoid_: lift rule, override, patch
+
+**mode**:
+How a take entry lands: `replace` (the subscription's value wins wholesale) or
+`union` (lists concatenate, subscription entries first, then base's, deduped;
+maps shallow-merge). There is no `keep` — base is already the fallback.
+_Avoid_: strategy, merge type
 
 **overlay**:
-The lift rule's output (`generated/provider-overlay.yaml`) — the keys lifted
-from a provider document, merged last so they win over base and providers.
+What the take spec lifted out of one provider document
+(`~/.local/state/mihomo/overlay.<provider>.yaml`), merged last so it wins over
+base and providers.
 _Avoid_: override, patch
 
 **provider**:
-One `proxy-providers` entry: an airport subscription, defined in
+One `proxy-providers` block: an airport subscription, defined in
 `user/providers.yaml`.
 _Avoid_: airport, subscription
 
+**active**:
+The `active:` list in `user/providers.yaml` — which provider blocks are emitted.
+Unset means every block is. `mio switch <name>` rewrites it.
+_Avoid_: enabled, selected
+
 **runtime**:
-`generated/mihomo-runtime.yaml` — the single document mihomo is launched with,
-rebuilt from scratch on every start.
+`~/.local/state/mihomo/runtime.yaml` — the document mihomo is launched with,
+rebuilt by `mio build`. It contains the subscription token, so it lives outside
+the repository.
 _Avoid_: config, final config
 
 **subscription**:
