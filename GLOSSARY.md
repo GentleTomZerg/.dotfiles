@@ -30,9 +30,20 @@ To take a key out of a provider document.
 _Avoid_: extract, override
 
 **take spec**:
-`config/take.yaml` — the list of paths lifted out of a provider document, each
-with a `mode`. The whole policy surface; there is no yq program to write.
+`config/take.yaml` — the whole policy surface: a **default take** and, per
+provider, a **provider take**. There is no yq program to write.
 _Avoid_: lift rule, override, patch
+
+**default take**:
+The `take:` list — the entries lifted for any provider with no `per-provider:`
+entry of its own.
+_Avoid_: global take, base take, fallback
+
+**provider take**:
+A `per-provider.<name>` list — that provider's own entries, applied on top of
+the default take: a repeated `path` wins with its own `mode`, a new path is
+added, and a default entry cannot be removed.
+_Avoid_: per-provider take, override list
 
 **mode**:
 How a take entry lands: `replace` (the subscription's value wins wholesale) or

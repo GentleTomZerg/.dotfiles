@@ -11,6 +11,22 @@
 # which is why there is no `keep`. A path in neither document is a warning on
 # every build and is skipped; an unknown mode stops `mio build`.
 #
+# Two levels:
+#   take:           the default take — applied to every provider
+#   per-provider:   a provider take — applied on top of it, for one provider
+#
+# Additive: a provider entry whose path the default take already has REPLACES
+# that entry, mode included; a path the default take does not have is APPENDED.
+# A provider take can add, never remove — so the default take may only hold
+# paths every provider can take, and a path that is not universally safe belongs
+# in the provider block that needs it.
+#
+# This file is ours, not the airport's, so a mistake in it is an error: an empty
+# per-provider block warns (it lifts nothing extra, which is never the intent),
+# and a malformed entry — or a block naming no provider in user/providers.yaml —
+# stops `mio build` before anything is merged. Provider data drifting is the
+# other direction and stays a warning.
+#
 # Never lifted: dns.listen and dns.proxy-server-nameserver. They describe this
 # machine's resolver socket, not the airport, so base.yaml owns both and the
 # port they name is base's to choose.
@@ -32,3 +48,14 @@ take:
   # not drop base's mDNS/tailnet exceptions.
   - path: dns.fake-ip-filter
     mode: union
+
+# Per-provider overrides, applied on top of the default take above. Nothing
+# needs one today; this is the shape. Use a name that exists in
+# user/providers.yaml — a block naming no provider stops the build, and a path
+# listed twice in one block stops it too.
+# per-provider:
+#   airport-2:
+#     - path: dns.nameserver   # same path: replaces the default entry wholesale
+#       mode: union
+#     - path: dns.use-hosts    # a path the default take never mentions: appended
+#       mode: replace

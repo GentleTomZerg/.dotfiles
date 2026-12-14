@@ -23,7 +23,7 @@ only run-time state mihomo creates as root (`cache.db`, `proxy_providers/`,
 ├── config/providers.example.yaml         ✅ committed · copy to user/
 ├── user/providers.yaml                   🔒 gitignored · YOUR TOKEN LIVES HERE
 ├── lib/{common,take,build,proxy}.sh      ✅ committed · dual-shell, no secrets
-├── tests/*.bats                          ✅ committed · 52 tests, offline
+├── tests/*.bats                          ✅ committed · 68 tests, offline
 └── SPEC.md                               ✅ committed · the design, decided
 
 ~/.config/mihomo/                         mihomo's home · not git, not stowed
@@ -140,6 +140,34 @@ warning on every build (provider schemas drift, and refusing to launch over one
 is the wrong trade), while an **unknown or missing mode** still stops the build
 before anything is launched.
 
+### Two levels
+
+`take:` is the **default take**, applied to every provider. `per-provider.<name>`
+is that provider's **provider take**, applied on top of it:
+
+```yaml
+take:
+  - path: hosts
+    mode: union
+  - path: dns.nameserver
+    mode: replace
+per-provider:
+  e-ix-2:
+    - path: dns.nameserver   # same path: replaces the default entry, mode included
+      mode: union
+    - path: dns.use-hosts    # a path the default take never mentions: appended
+      mode: replace
+```
+
+Additive, and that is the whole rule: the provider take can add and override,
+never remove. So keep the default take to paths every provider can take — a path
+that is not universally safe belongs in the block that needs it.
+
+A `per-provider:` block naming no provider in `providers.yaml` stops the build:
+that file is ours, and a typo there would lift nothing and say nothing. So does a
+malformed entry in any block, active or not. An empty block warns — it lifts
+nothing extra, which is never what the writer meant.
+
 One rule decides who owns a key: base owns **this machine** (ports, TUN, the
 DNS socket it listens on, the resolver it talks to itself), take owns **the
 provider's network** (resolvers, node hostnames, filters). So `dns.listen` and
@@ -183,7 +211,7 @@ as a resolver.
 ## Tests
 
 ```bash
-bats mihomo/tests          # 52 tests, no network, no sudo, no real mihomo
+bats mihomo/tests          # 68 tests, no network, no sudo, no real mihomo
 ```
 
 `MIHOMO_BIN` is a seam: the suite points it at `tests/fixtures/stub-mihomo.sh`,

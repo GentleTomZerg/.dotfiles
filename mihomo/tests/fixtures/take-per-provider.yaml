@@ -1,0 +1,18 @@
+# Fixture: a take spec with a default take and one provider take. `a` overrides
+# dns.nameserver (union -> replace) and adds dns.use-hosts, which the default
+# take never mentions; `b` has an empty block (a no-op that must warn), and `c`
+# is absent from per-provider, so it falls back to the default take.
+take:
+  - path: dns.nameserver
+    mode: union
+  - path: dns.fake-ip-filter
+    mode: union
+  - path: hosts
+    mode: union
+per-provider:
+  a:
+    - path: dns.nameserver
+      mode: replace
+    - path: dns.use-hosts
+      mode: replace
+  b: []

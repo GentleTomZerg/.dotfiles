@@ -211,3 +211,42 @@ b" ]
     [[ "$output" != *"overwrite"* ]]
     [[ "$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/runtime.yaml")" == *"airport-a.invalid"* ]]
 }
+
+# --- the take spec's own guards, which are ours and not provider drift ---
+
+@test "a per-provider block naming no provider stops the build and names it" {
+    cp "$FIXTURES/take-union.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    printf 'per-provider:\n  typo-name:\n    - path: hosts\n      mode: union\n' >>"$BATS_TEST_TMPDIR/take.yaml"
+    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_build
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"per-provider block(s) name no provider: typo-name"* ]]
+    [[ "$output" == *"known providers: a,b"* ]]
+    [ ! -f "$MIHOMO_STATE/runtime.yaml" ]
+}
+
+@test "a malformed entry in the take of an inactive provider still stops the build" {
+    cp "$FIXTURES/take-union.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    printf 'per-provider:\n  b:\n    - path: hosts\n      mode: unoin\n' >>"$BATS_TEST_TMPDIR/take.yaml"
+    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_build
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"unknown mode unoin for path hosts (per-provider b)"* ]]
+    [ ! -f "$MIHOMO_STATE/runtime.yaml" ]
+}
+
+@test "the build lifts the provider take when that provider has one" {
+    cp "$FIXTURES/take-union.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    printf 'per-provider:\n  a:\n    - path: dns.nameserver\n      mode: replace\n' >>"$BATS_TEST_TMPDIR/take.yaml"
+    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_build
+    [ "$status" -eq 0 ]
+    [ "$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/overlay.a.yaml")" = \
+      '["https://airport-a.invalid/api-query","https://doh.pub/dns-query"]' ]
+    # the default take's other paths still lift
+    [ "$(yq -o=json -I=0 '.hosts' "$MIHOMO_STATE/overlay.a.yaml")" = \
+      '{"base.example":"10.0.0.1","router-a.example":"192.168.1.1"}' ]
+}

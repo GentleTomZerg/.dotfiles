@@ -26,12 +26,44 @@
 # Both programs bind $base, $sub and $spec identically; each entry then resolves
 # to $raw (dotted path), $p (segments), $sv (subscription value) and $bv (base
 # value). Shared, so validation and lifting can never disagree about a path.
+#
+# The spec has two levels:
+#
+#   take:            the default take — applied to every provider
+#   per-provider:    a provider take — applied on top of it, for one provider
+#
+# MI_TAKE_PROVIDER names the provider being lifted; unset means "no provider
+# take", so every existing call site and test sees the default take unchanged.
+#
+# Additive, and that is the whole rule: an entry in the provider take whose
+# `path` the default take already has REPLACES it (mode included, keeping its
+# position); a path the default take does not have is APPENDED. So every path
+# appears once, and the provider take can add but never remove — which is why
+# the default take may only hold paths every provider can take.
 # shellcheck disable=SC2016  # yq expressions are single-quoted deliberately: $base etc. are yq variables
 
 _MI_TAKE_HEAD='
     load(strenv(MI_TAKE_BASE)) as $base |
     load(strenv(MI_TAKE_SUB)) as $sub |
-    (.take // []) as $spec
+    . as $all |
+    ($all.take // []) as $default |
+    (($all."per-provider" // {})[strenv(MI_TAKE_PROVIDER)] // []) as $over |
+    ([ ($default[] as $d | (($over | map(select(.path == $d.path))
+                             | if length > 0 then .[-1] else null end) // $d)),
+       ($over[] | . as $o | select(($default | any_c(.path == $o.path)) | not)) ]
+     # yq runs a `.[]` generator once with null when the array is empty (jq runs
+     # it zero times), so an empty level would contribute a phantom null entry.
+     | map(select(. != null))) as $spec
+'
+
+# Structural rules for one entry: a non-empty `path`, and a known `mode`. Shared
+# by the per-provider validator and the whole-spec one, so the two can never
+# disagree about what a malformed entry is. Binds $e, $raw and $where.
+_MI_TAKE_STRUCT='
+    if ($raw | length) == 0 then "take: an entry has no path" + $where
+    elif ($e.mode != "replace" and $e.mode != "union") then
+        "take: unknown mode " + ($e.mode // "<missing>" | to_string) + " for path " + $raw + $where
+    else "" end
 '
 _MI_TAKE_ENTRY='
     ($e.path // "") as $raw |
@@ -58,6 +90,55 @@ function mi_take_warnings() {
     " "$take"
 }
 
+# mi_take_validate_spec TAKE
+# The whole spec — the default take and every `per-provider:` block, whether or
+# not that provider is active. A malformed entry in a block you are not using is
+# still our mistake, and would otherwise stay invisible until `mio switch`.
+# An empty block lifts nothing extra, which is never what the writer meant, so it
+# warns. One line per problem on stderr; 0 when the spec is well-formed.
+#
+# The one rule that is not here is "this block names a provider", because that
+# needs user/providers.yaml and this module deliberately knows nothing about it:
+# `mi_build` checks it before calling. A future lint that wants the whole set of
+# rules has to pass the provider names in.
+function mi_take_validate_spec() {
+    local take=$1 warns errs
+    if ! warns=$(yq eval '
+        (."per-provider" // {}) | to_entries[] |
+        select((.value // []) | length == 0) |
+        "take: per-provider block for " + .key + " is empty; it lifts nothing extra"
+    ' "$take" 2>&1); then
+        printf '%s\n' "$warns" >&2
+        return 1
+    fi
+    if [[ -n "$warns" ]]; then
+        printf '%s\n' "$warns" >&2
+    fi
+
+    if ! errs=$(yq eval "
+        . as \$all |
+        [ ( (\$all.take // [])[] | {\"block\": \"\", \"e\": .}),
+          ((\$all.\"per-provider\" // {}) | to_entries[] | .key as \$n | (.value // [])[]
+           | {\"block\": (\" (per-provider \" + \$n + \")\"), \"e\": .}) ] as \$rows |
+        [ \$rows[] | select(.e != null)
+          | .e as \$e | (\$e.path // \"\") as \$raw | .block as \$where
+          | $_MI_TAKE_STRUCT
+          | select(. != \"\") ] as \$errs |
+        # A path listed twice in one block would break the every-path-appears-
+        # once rule, and last-wins is a silent way to mean something else.
+        [ \$rows[] | select(.e != null) | {\"block\": .block, \"path\": (.e.path // \"\")}
+          | select(.path != \"\") ] as \$seen |
+        [ \$seen | group_by(.block + \"|\" + .path) | .[] | select(length > 1) | .[0]
+          | \"take: duplicate path \" + .path + \" in the same block\" + .block ] as \$dups |
+        (\$errs + \$dups) as \$all_errs
+        | if (\$all_errs | length) > 0 then error(\$all_errs | join(\"\n\")) else \"\" end
+    " "$take" 2>&1); then
+        printf '%s\n' "$errs" | sed 's/^Error: //' >&2
+        return 1
+    fi
+    return 0
+}
+
 # mi_take_validate BASE SUB TAKE
 # 0 when every entry names a known mode; paths that exist in neither document are
 # reported by mi_take_warnings and are not an error. An entry with no path, an
@@ -81,10 +162,8 @@ function mi_take_validate() {
         else
         [\$spec[] as \$e |
          $_MI_TAKE_ENTRY |
-         if (\$raw | length) == 0 then \"take: an entry has no path\"
-         elif (\$e.mode != \"replace\" and \$e.mode != \"union\") then
-             \"take: unknown mode \" + (\$e.mode // \"<missing>\" | to_string) + \" for path \" + \$raw
-         else \"\" end]
+         \"\" as \$where |
+         $_MI_TAKE_STRUCT]
         | map(select(. != \"\")) as \$errs
         | if (\$errs | length) > 0 then error(\$errs | join(\"\n\")) else \"\" end
         end

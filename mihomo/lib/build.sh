@@ -93,7 +93,7 @@ function mi_overlay_summary() {
 # With no argument, builds the active set.
 # shellcheck disable=SC2120  # optional PROVIDER args; `mio build NAME` passes them
 function mi_build() {
-    local providers json sep tmpdir overlay empty p cache names diag
+    local providers json sep tmpdir overlay empty p cache names diag orphans
 
     if [[ ! -f "$MIHOMO_PROVIDERS" ]]; then
         mi_warn "no providers file at $MIHOMO_PROVIDERS"
@@ -102,6 +102,21 @@ function mi_build() {
     fi
     if [[ ! -f "$MIHOMO_BASE" ]]; then
         mi_warn "no base config at $MIHOMO_BASE"
+        return 1
+    fi
+
+    # take.yaml is ours, not the provider's: a malformed entry, or a block naming
+    # no provider, is a mistake that would otherwise lift nothing and say nothing
+    # — so both stop the build before anything is merged. Provider *data*
+    # drifting stays a warning (mi_take_warnings); this is the other direction.
+    if ! mi_take_validate_spec "$MIHOMO_TAKE"; then
+        return 1
+    fi
+    orphans=$(yq -r '."per-provider" // {} | keys | .[]' "$MIHOMO_TAKE" 2>/dev/null \
+        | grep -vxF -f <(mi_provider_names) || true)
+    if [[ -n "$orphans" ]]; then
+        mi_warn "take: per-provider block(s) name no provider: $(printf '%s\n' "$orphans" | paste -sd, -)"
+        mi_warn "  known providers: $(mi_provider_names | paste -sd, -)"
         return 1
     fi
 
@@ -148,13 +163,13 @@ function mi_build() {
         local sub="$empty"
         [[ -f "$cache" ]] && sub="$cache"
 
-        if ! mi_take_validate "$MIHOMO_BASE" "$sub" "$MIHOMO_TAKE"; then
+        if ! MI_TAKE_PROVIDER="$p" mi_take_validate "$MIHOMO_BASE" "$sub" "$MIHOMO_TAKE"; then
             command rm -rf "$tmpdir"
             return 1
         fi
 
         if [[ -f "$cache" ]]; then
-            if ! mi_take_overlay "$MIHOMO_BASE" "$cache" "$MIHOMO_TAKE" >"$MIHOMO_STATE/overlay.$p.yaml"; then
+            if ! MI_TAKE_PROVIDER="$p" mi_take_overlay "$MIHOMO_BASE" "$cache" "$MIHOMO_TAKE" >"$MIHOMO_STATE/overlay.$p.yaml"; then
                 command rm -rf "$tmpdir"
                 return 1
             fi

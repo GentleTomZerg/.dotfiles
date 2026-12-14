@@ -68,3 +68,57 @@ setup() {
     run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
     [ "$status" -eq 0 ]
 }
+
+# --- mi_take_validate_spec: the whole file, including providers not active ---
+
+@test "a spec with a provider take passes silently" {
+    printf 'take:\n  - path: dns.nameserver\n    mode: union\nper-provider:\n  a:\n    - path: hosts\n      mode: union\n' \
+        >"$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "an empty provider take warns and is otherwise a no-op" {
+    run mi_take_validate_spec "$FIXTURES/take-per-provider.yaml"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"per-provider block for b is empty; it lifts nothing extra"* ]]
+}
+
+@test "a malformed entry in a provider take fails, naming the block" {
+    printf 'take:\n  - path: dns.nameserver\n    mode: union\nper-provider:\n  a:\n    - path: hosts\n      mode: unoin\n' \
+        >"$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"unknown mode unoin for path hosts (per-provider a)"* ]]
+}
+
+@test "an entry with no path inside a provider take fails" {
+    printf 'per-provider:\n  a:\n    - mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"an entry has no path (per-provider a)"* ]]
+}
+
+@test "a spec with no per-provider key at all is valid" {
+    run mi_take_validate_spec "$FIXTURES/take-union.yaml"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "a path listed twice in the same block stops the build" {
+    printf 'take:\n  - path: hosts\n    mode: union\n  - path: hosts\n    mode: replace\n' \
+        >"$BATS_TEST_TMPDIR/take.yaml"
+
+    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"duplicate path hosts"* ]]
+}
+
+@test "the same path in the default take and in a provider take is the override, not a duplicate" {
+    run mi_take_validate_spec "$FIXTURES/take-per-provider.yaml"
+    [ "$status" -eq 0 ]
+}
