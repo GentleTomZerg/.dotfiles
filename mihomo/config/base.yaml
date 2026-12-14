@@ -47,6 +47,7 @@ tun:
     - 100.64.0.0/10
 dns:
   enable: true
+  listen: '127.0.0.1:7874'
   ipv6: true
   enhanced-mode: fake-ip
   fake-ip-filter:
@@ -58,12 +59,16 @@ dns:
     # leaves "starting", so tailscale.com must answer with real addresses.
     - "+.tailscale.com"
     - "+.market.xiaomi.com"
+
+  use-hosts: true
   default-nameserver:
     - tls://223.5.5.5
     - tls://223.6.6.6
   nameserver:
     - https://doh.pub/dns-query
     - https://dns.alidns.com/dns-query
+  nameserver-policy: { +.ts.net: 100.100.100.100 }
+  proxy-server-nameserver: ['udp://127.0.0.1:7874']
 proxy-groups:
   - name: 默认
     type: select

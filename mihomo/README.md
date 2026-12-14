@@ -23,7 +23,7 @@ only run-time state mihomo creates as root (`cache.db`, `proxy_providers/`,
 ├── config/providers.example.yaml         ✅ committed · copy to user/
 ├── user/providers.yaml                   🔒 gitignored · YOUR TOKEN LIVES HERE
 ├── lib/{common,take,build,proxy}.sh      ✅ committed · dual-shell, no secrets
-├── tests/*.bats                          ✅ committed · 48 tests, offline
+├── tests/*.bats                          ✅ committed · 52 tests, offline
 └── SPEC.md                               ✅ committed · the design, decided
 
 ~/.config/mihomo/                         mihomo's home · not git, not stowed
@@ -116,8 +116,14 @@ replace — and `mio build` prints `take: <path> <- <provider>` to say so.
 
 ```yaml
 take:
+  - path: hosts
+    mode: union
   - path: dns.nameserver
     mode: replace
+  - path: dns.default-nameserver
+    mode: replace
+  - path: dns.nameserver-policy
+    mode: union
   - path: dns.fake-ip-filter
     mode: union
 ```
@@ -129,8 +135,16 @@ take:
 
 There is no `keep`: **base.yaml is the fallback**, because a path the
 subscription does not supply is simply omitted from the overlay. An absent or
-empty value is a no-op; a **typo'd path** (in neither `base.yaml` nor the cache)
-or an **unknown mode** stops the build before anything is launched.
+empty value is a no-op; a path in **neither** `base.yaml` nor the cache is a
+warning on every build (provider schemas drift, and refusing to launch over one
+is the wrong trade), while an **unknown or missing mode** still stops the build
+before anything is launched.
+
+One rule decides who owns a key: base owns **this machine** (ports, TUN, the
+DNS socket it listens on, the resolver it talks to itself), take owns **the
+provider's network** (resolvers, node hostnames, filters). So `dns.listen` and
+`dns.proxy-server-nameserver` are never lifted — they name a socket on your box,
+and the port they share is base's to choose.
 
 ## DNS
 
@@ -145,10 +159,31 @@ a fallback, or drop the entry to keep only base's.
 `.ts.net` / `.tailscale.com` exceptions survive together. This used to be a
 hand-mirrored copy of base's entries inside a yq program; that copy is gone.
 
+`hosts` is `union` and lifted, never copied into `base.yaml`. e-ix's nodes dial
+`<id>.eixcloud.com`, five endpoint names in all, and its `hosts` map is what pins
+the intended edge for each — the airport's own resolver answers those names with
+a different edge when asked directly. Copying that map into a publishable base
+would go stale on the next cache refresh.
+
+`dns.default-nameserver` is `replace` and rides with `nameserver`: it is how the
+subscription's resolver *hostnames* get resolved before anything else works, so
+the two are one unit.
+
+`dns.nameserver-policy` is `union`, so a subscription can map its own domains to
+its own resolver while base keeps `+.ts.net → 100.100.100.100` (tailscaled's
+MagicDNS is the only resolver that knows tailnet names).
+
+`dns.listen` and `dns.proxy-server-nameserver` live in `base.yaml` and are never
+lifted. The proxy-server resolver points at `127.0.0.1:7874`, mihomo's own DNS
+socket, so that node-domain lookups go through the full pipeline (`hosts`,
+fake-IP filter, policy) rather than the bare resolver; the socket exists only
+because `dns.listen` names it, on loopback — nothing on the LAN can use this box
+as a resolver.
+
 ## Tests
 
 ```bash
-bats mihomo/tests          # 48 tests, no network, no sudo, no real mihomo
+bats mihomo/tests          # 52 tests, no network, no sudo, no real mihomo
 ```
 
 `MIHOMO_BIN` is a seam: the suite points it at `tests/fixtures/stub-mihomo.sh`,

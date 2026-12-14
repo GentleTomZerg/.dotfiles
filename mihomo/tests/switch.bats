@@ -178,12 +178,14 @@ b" ]
 }
 
 @test "an invalid take spec stops the build before mihomo is asked anything" {
-    printf 'take:\n  - path: dns.nameserverr\n    mode: union\n' >"$BATS_TEST_TMPDIR/take-bad.yaml"
+    # A hard failure is what gates the write now: a path in neither document only
+    # warns (see validate.bats), an unknown mode is still fatal.
+    printf 'take:\n  - path: dns.nameserver\n    mode: unoin\n' >"$BATS_TEST_TMPDIR/take-bad.yaml"
     export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take-bad.yaml"
 
     run mi_build
     [ "$status" -ne 0 ]
-    [[ "$output" == *"unknown path dns.nameserverr"* ]]
+    [[ "$output" == *"unknown mode unoin"* ]]
     [ ! -f "$STUB_LOG" ]
 }
 

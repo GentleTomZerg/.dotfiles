@@ -16,8 +16,10 @@
 #
 # There is no `keep`: base.yaml is already the fallback, because a path the
 # subscription does not supply is omitted from the overlay and base's value
-# stands. An absent or empty value is a no-op, never an error; a path that
-# exists in neither document, or an unknown mode, is.
+# stands. An absent or empty value is a no-op, never an error. A path that
+# exists in neither document is a warning on every build — provider data drifts,
+# and the subscription's schema is not ours to gate a launch on — but an unknown
+# or missing mode is still a hard failure.
 #
 # Expected values in tests/take.bats are hand-computed from SPEC.md §3.3.
 
@@ -38,14 +40,41 @@ _MI_TAKE_ENTRY='
     ($p | .[] as $seg ireduce ($base; .[$seg])) as $bv
 '
 
+# mi_take_warnings BASE SUB TAKE
+# One line per entry whose path exists in neither document, so a build says out
+# loud that it lifted nothing for it. Provider data drifts and its schema is not
+# ours to gate a launch on, so this never fails the build.
+function mi_take_warnings() {
+    local base=$1 sub=$2 take=$3
+    MI_TAKE_BASE="$base" MI_TAKE_SUB="$sub" yq eval "
+        $_MI_TAKE_HEAD |
+        [\$spec[] as \$e |
+         $_MI_TAKE_ENTRY |
+         if (\$raw | length) > 0 and (\$e.mode == \"replace\" or \$e.mode == \"union\")
+            and (\$sv == null and \$bv == null)
+         then \"take: unknown path \" + \$raw + \" (in neither base.yaml nor the provider cache)\"
+         else \"\" end]
+        | map(select(. != \"\")) | .[]
+    " "$take"
+}
+
 # mi_take_validate BASE SUB TAKE
-# 0 when every entry names a known mode and a path that exists in BASE or SUB.
-# On failure: one line per problem on stderr, 1.
+# 0 when every entry names a known mode; paths that exist in neither document are
+# reported by mi_take_warnings and are not an error. An entry with no path, an
+# unknown mode or a missing mode is: one line per problem on stderr, 1.
 # The length guard is not decorative: yq runs `[] | .[] as $e | body` once with
 # $e = null (jq runs it zero times), which would turn an empty spec into
 # "an entry has no path".
 function mi_take_validate() {
-    local base=$1 sub=$2 take=$3 errs
+    local base=$1 sub=$2 take=$3 errs warns
+    warns=$(mi_take_warnings "$base" "$sub" "$take" 2>&1) || {
+        printf '%s\n' "$warns" >&2
+        return 1
+    }
+    if [[ -n "$warns" ]]; then
+        printf '%s\n' "$warns" >&2
+    fi
+
     if ! errs=$(MI_TAKE_BASE="$base" MI_TAKE_SUB="$sub" yq eval "
         $_MI_TAKE_HEAD |
         if (\$spec | length) == 0 then \"\"
@@ -55,8 +84,6 @@ function mi_take_validate() {
          if (\$raw | length) == 0 then \"take: an entry has no path\"
          elif (\$e.mode != \"replace\" and \$e.mode != \"union\") then
              \"take: unknown mode \" + (\$e.mode // \"<missing>\" | to_string) + \" for path \" + \$raw
-         elif (\$sv == null and \$bv == null) then
-             \"take: unknown path \" + \$raw + \" (in neither base.yaml nor the provider cache)\"
          else \"\" end]
         | map(select(. != \"\")) as \$errs
         | if (\$errs | length) > 0 then error(\$errs | join(\"\n\")) else \"\" end

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Seam under test: `mi_take_validate BASE SUB TAKE` — exit status plus one line
-# per problem on stderr. Strictness is SPEC.md §3.3: a typo must stop `mio
-# build`, a legitimately absent key must not.
+# per problem on stderr. A path in neither document is a warning (provider data
+# drifts; the build proceeds); a bad mode still stops `mio build`.
 
 setup() {
     load 'test_helper'
@@ -29,11 +29,11 @@ setup() {
     [[ "$output" == *"unknown mode unoin for path dns.nameserver"* ]]
 }
 
-@test "a path in neither document is a typo, not a no-op" {
+@test "a path in neither document is a warning, not a failure: the build proceeds" {
     printf 'take:\n  - path: dns.nameserverr\n    mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
 
     run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
-    [ "$status" -ne 0 ]
+    [ "$status" -eq 0 ]
     [[ "$output" == *"unknown path dns.nameserverr"* ]]
 }
 
@@ -53,7 +53,7 @@ setup() {
     [[ "$output" == *"no path"* ]]
 }
 
-@test "every problem is reported at once, so one build run finds all typos" {
+@test "warnings survive a hard failure in the same spec" {
     printf 'take:\n  - path: dns.nameserver\n    mode: unoin\n  - path: dns.nope\n    mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
 
     run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"

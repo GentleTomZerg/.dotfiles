@@ -85,13 +85,15 @@ $HOME/.local/state/mihomo/
 
 ```yaml
 take:
+  - path: hosts
+    mode: union
   - path: dns.nameserver
     mode: replace
-  - path: dns.fake-ip-filter
-    mode: union
-  - path: dns.use-hosts
+  - path: dns.default-nameserver
     mode: replace
-  - path: hosts
+  - path: dns.nameserver-policy
+    mode: union
+  - path: dns.fake-ip-filter
     mode: union
 ```
 
@@ -101,7 +103,10 @@ Rules:
 - `mode: union` — **subscription entries first, then base's**, consistent with "later wins" everywhere else in this system. Lists concatenate in that order and dedupe (first occurrence kept, so a subscription entry shadows an identical base entry); maps shallow-merge with the subscription winning per key; scalars behave as `replace`.
 - **Only two modes.** No `keep`: base is already the fallback, because a path the subscription does not supply is simply omitted from the overlay and base's value stands.
 - A `take:` entry whose path the subscription lacks is a **no-op**, not an error.
-- Strict validation, both hard failures: unknown `mode`; a `path` that exists in neither `base.yaml` nor the subscription cache.
+- Validation splits by whose data is missing. A `path` in neither `base.yaml` nor the cache is a **warning on every build** (`mi_take_warnings`), and the entry is skipped: provider schemas drift, and refusing to launch over a key someone else stopped shipping is the wrong trade. An unknown or missing `mode`, or an entry with no `path`, is still a **hard failure** that stops `mio build` before the binary is asked anything.
+- **Ownership rule** (settled while getting the e-ix subscription to work): base owns *this machine* — ports, TUN, `dns.listen`, `dns.proxy-server-nameserver` — and take owns *the provider's network* — resolvers, node hostnames, filters. The two DNS keys are therefore never lifted, and the port they share is base's to choose. Lifting `proxy-server-nameserver` without also owning `listen` is what a cross-file coupling looks like: the lifted value names a socket that base may not have created.
+- `dns.listen` is not optional decoration: with no `listen` key mihomo opens no DNS socket at all (verified on v1.19.34), so a `proxy-server-nameserver: udp://127.0.0.1:<port>` has nothing to talk to. Base binds it on loopback, since its only consumer is mihomo itself.
+- `hosts` is lifted rather than copied into base because it is per-endpoint provider data: e-ix's 62 nodes dial five `<id>.eixcloud.com` names, and only its `hosts` map pins the intended edge for each.
 - With `union` on `dns.fake-ip-filter`, the hand-mirrored `+.lan +.local +.ts.net +.tailscale.com +.market.xiaomi.com` list inside the old yq program **dies** — that duplication was the point of this refactor.
 - Why subscription-first: for `fake-ip-filter` order is irrelevant (it is a set), but for `nameserver` it decides which resolver answers first — base-first would let `doh.pub` answer for the airport's own node domains before the airport's resolver is consulted. Subscription-first also means the engine has one order rule everywhere, so `union` needs no per-path explanation.
 
@@ -143,7 +148,7 @@ mio build <provider>
 | file | covers |
 | --- | --- |
 | `take.bats` | union order/dedupe, replace of a whole subtree, missing key ⇒ no-op, empty list ⇒ no-op, deep path (`dns.fake-ip-filter`) |
-| `validate.bats` | unknown `mode` → hard fail, unknown `path` → hard fail, absent-but-declared path → no-op |
+| `validate.bats` | unknown `mode` → hard fail; a `path` in neither document → warning on stderr, build proceeds; absent-but-declared path → silent no-op |
 | `switch.bats` | `active:` rewrite, name without a block → error, non-active provider's stale cache never read, golden `runtime.yaml` diff |
 | `cli.bats` | verb dispatch, unknown verb, `mio env` output shape, unset env errors |
 
@@ -215,10 +220,7 @@ Repo edits that ride along (done):
    rewrites `active:` and rebuilds; `_mio_switch` in `mio.sh` restarts when
    `mi_running` says so. That keeps the build function free of process control,
    which is what lets it be unit-tested without sudo.
-3. **`hosts` is gone from the real `config/take.yaml`.** Neither base nor the
-   subscription ever carried it, so the old yq program lifted nothing — the
-   strict path check caught the stale entry on the first real build, which is
-   the check paying for itself.
+3. **`hosts` is lifted from the subscription, not carried by base.** SPEC §3.3 planned `hosts: union`; the migration dropped it after a cache that happened not to include it, and the real cost showed up later: without the map, every node dial went to the edge the resolver answers with instead of the one the airport pinned, and the proxy half-worked. It is back, `union`, and base no longer holds a copy. The same round moved `dns.listen` and `dns.proxy-server-nameserver` into base permanently (they name a socket on this machine), and made a path in neither document a warning rather than a build failure.
 4. **`yq -i` is banned on `user/providers.yaml`.** It holds the token, and yq
    writes partial output as it evaluates, so a failing expression truncates the
    file (this happened during the migration). `mi_switch` now writes to a temp

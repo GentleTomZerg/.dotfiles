@@ -8,33 +8,27 @@
 #                   winning per key
 #
 # A path the subscription does not supply is a no-op: base.yaml is the fallback,
-# which is why there is no `keep`. A typo'd path or an unknown mode stops
-# `mio build` before anything is launched.
+# which is why there is no `keep`. A path in neither document is a warning on
+# every build and is skipped; an unknown mode stops `mio build`.
 #
-# Every entry below was spelled out by hand in the old user/provider-lift.yq;
-# `dns.fake-ip-filter: union` is what deletes that file's mirrored copy of base's
-# "+.lan +.local +.ts.net +.tailscale.com" entries.
+# Never lifted: dns.listen and dns.proxy-server-nameserver. They describe this
+# machine's resolver socket, not the airport, so base.yaml owns both and the
+# port they name is base's to choose.
 take:
-  # The airport's resolver is the only one that answers for its own node
-  # domains. Trade-off: it then sees every domain you resolve — see README §DNS.
+  # The nodes dial <id>.eixcloud.com; only the airport's hosts map pins the right
+  # edge per endpoint. Provider data, so it is lifted rather than copied into
+  # base.yaml, where it would go stale on the next cache refresh.
+  - path: hosts
+    mode: union
   - path: dns.nameserver
     mode: replace
+  # Bootstraps the resolver hostnames above, so the two travel together.
+  - path: dns.default-nameserver
+    mode: replace
+  - path: dns.nameserver-policy
+    mode: union
 
   # Union, not replace: the airport ships a long list of its own, but it must
   # not drop base's mDNS/tailnet exceptions.
   - path: dns.fake-ip-filter
     mode: union
-
-  # Off: base.yaml defines no `hosts:` map, so use-hosts has nothing to answer
-  # from. The subscription does carry `use-hosts: true`; uncomment when base
-  # gains a hosts: section.
-  # - path: dns.use-hosts
-  #   mode: replace
-
-# Removed on migration: `hosts`. The old user/provider-lift.yq listed it, but
-# neither base.yaml nor the subscription has ever carried it, so it lifted
-# nothing — and the strict path check now says so instead of passing silently.
-# Add it back with mode: union the day a subscription actually ships hosts:
-#
-#   - path: hosts
-#     mode: union
