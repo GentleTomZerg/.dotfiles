@@ -1,124 +1,138 @@
 #!/usr/bin/env bats
-# Seam under test: `mi_take_validate BASE SUB TAKE` — exit status plus one line
-# per problem on stderr. A path in neither document is a warning (provider data
-# drifts; the build proceeds); a bad mode still stops `mio build`.
+# Seam under test: `mi_borrow validate SPEC KNOWN_NAMES` and the diagnostics of
+# `mi_borrow plan`. A path in neither document is a warning (provider data
+# drifts; the build proceeds); a spec mistake is a hard failure.
 
 setup() {
     load 'test_helper'
-    source "$MIHOMO_PROJECT/lib/take.sh"
+    source "$MIHOMO_PROJECT/lib/borrow.sh"
+    KNOWN=$'a\nb\nc'
+    OUT="$BATS_TEST_TMPDIR/overlay.yaml"
 }
 
-@test "a valid spec passes silently" {
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$FIXTURES/take-union.yaml"
+borrow_plan() {
+    # borrow_plan BASE SUB SPEC PROVIDER
+    mi_borrow plan "$1" "$2" "$3" "$4" "$KNOWN" "$OUT"
+}
+
+@test "a valid spec passes silently through validate" {
+    run mi_borrow validate "$FIXTURES/borrow-union.yaml" "$KNOWN"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }
 
-@test "a path absent from the subscription but present in base is fine: the merge still yields base's value" {
-    printf 'take:\n  - path: dns.fake-ip-filter\n    mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
-
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-b.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+@test "a spec with a complete provider block passes silently" {
+    run mi_borrow validate "$FIXTURES/borrow-per-provider.yaml" "$KNOWN"
     [ "$status" -eq 0 ]
+    [ -z "$output" ]
 }
 
-@test "an unknown mode stops the build and names the mode and the path" {
-    printf 'take:\n  - path: dns.nameserver\n    mode: unoin\n' >"$BATS_TEST_TMPDIR/take.yaml"
+@test "an unknown mode stops the build and names the mode, path and block" {
+    printf 'borrow:\n  default:\n    dns.nameserver: unoin\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
 
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"unknown mode unoin for path dns.nameserver"* ]]
-}
-
-@test "a path in neither document is a warning, not a failure: the build proceeds" {
-    printf 'take:\n  - path: dns.nameserverr\n    mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
-
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"unknown path dns.nameserverr"* ]]
+    [[ "$output" == *"unknown mode unoin for path dns.nameserver (borrow default)"* ]]
 }
 
 @test "a mode that is missing entirely is rejected, not treated as replace" {
-    printf 'take:\n  - path: dns.nameserver\n' >"$BATS_TEST_TMPDIR/take.yaml"
+    printf 'borrow:\n  default:\n    dns.nameserver:\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
 
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -ne 0 ]
     [[ "$output" == *"unknown mode"* ]]
 }
 
 @test "an entry with no path is rejected" {
-    printf 'take:\n  - mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
+    printf 'borrow:\n  default:\n    "": union\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
 
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"no path"* ]]
+    [[ "$output" == *"an entry has no path (borrow default)"* ]]
 }
 
-@test "warnings survive a hard failure in the same spec" {
-    printf 'take:\n  - path: dns.nameserver\n    mode: unoin\n  - path: dns.nope\n    mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
+@test "a non-map block is rejected and names the block" {
+    printf 'borrow:\n  default:\n    - hosts\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
 
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"unknown mode unoin"* ]]
-    [[ "$output" == *"unknown path dns.nope"* ]]
+    [[ "$output" == *"borrow block for default is not a map of path: mode"* ]]
 }
 
-@test "an empty spec is valid: take is optional" {
-    printf 'take: []\n' >"$BATS_TEST_TMPDIR/take.yaml"
+@test "a malformed entry in an inactive provider block still stops the build" {
+    printf 'borrow:\n  default:\n    dns.nameserver: union\n  b:\n    hosts: unoin\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
 
-    run mi_take_validate "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" "$BATS_TEST_TMPDIR/take.yaml"
-    [ "$status" -eq 0 ]
-}
-
-# --- mi_take_validate_spec: the whole file, including providers not active ---
-
-@test "a spec with a provider take passes silently" {
-    printf 'take:\n  - path: dns.nameserver\n    mode: union\nper-provider:\n  a:\n    - path: hosts\n      mode: union\n' \
-        >"$BATS_TEST_TMPDIR/take.yaml"
-
-    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "an empty provider take warns and is otherwise a no-op" {
-    run mi_take_validate_spec "$FIXTURES/take-per-provider.yaml"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"per-provider block for b is empty; it lifts nothing extra"* ]]
-}
-
-@test "a malformed entry in a provider take fails, naming the block" {
-    printf 'take:\n  - path: dns.nameserver\n    mode: union\nper-provider:\n  a:\n    - path: hosts\n      mode: unoin\n' \
-        >"$BATS_TEST_TMPDIR/take.yaml"
-
-    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"unknown mode unoin for path hosts (per-provider a)"* ]]
-}
-
-@test "an entry with no path inside a provider take fails" {
-    printf 'per-provider:\n  a:\n    - mode: union\n' >"$BATS_TEST_TMPDIR/take.yaml"
-
-    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"an entry has no path (per-provider a)"* ]]
-}
-
-@test "a spec with no per-provider key at all is valid" {
-    run mi_take_validate_spec "$FIXTURES/take-union.yaml"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
+    [[ "$output" == *"unknown mode unoin for path hosts (borrow b)"* ]]
 }
 
 @test "a path listed twice in the same block stops the build" {
-    printf 'take:\n  - path: hosts\n    mode: union\n  - path: hosts\n    mode: replace\n' \
-        >"$BATS_TEST_TMPDIR/take.yaml"
+    printf 'borrow:\n  default:\n    hosts: union\n    hosts: replace\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
 
-    run mi_take_validate_spec "$BATS_TEST_TMPDIR/take.yaml"
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"duplicate path hosts"* ]]
+    [[ "$output" == *"duplicate path hosts (borrow default)"* ]]
 }
 
-@test "the same path in the default take and in a provider take is the override, not a duplicate" {
-    run mi_take_validate_spec "$FIXTURES/take-per-provider.yaml"
+@test "an empty provider block is legal and silent" {
+    printf 'borrow:\n  default:\n    hosts: union\n  a: {}\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
     [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "a block naming no known provider stops the build and lists known providers" {
+    printf 'borrow:\n  default:\n    hosts: union\n  typo-name:\n    hosts: union\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"block typo-name names no known provider"* ]]
+    [[ "$output" == *"known: a, b, c"* ]]
+}
+
+@test "a known provider with no block and no default stops the build" {
+    printf 'borrow:\n  a:\n    hosts: union\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"no borrow block for provider b and no default"* ]]
+    [[ "$output" == *"no borrow block for provider c and no default"* ]]
+}
+
+@test "a provider with no block resolves through default" {
+    printf 'borrow:\n  default:\n    hosts: union\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run mi_borrow validate "$BATS_TEST_TMPDIR/borrow.yaml" "$KNOWN"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "plan rejects a provider not in the known set" {
+    run borrow_plan "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" \
+        "$FIXTURES/borrow-union.yaml" nope
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"provider nope is not a known provider"* ]]
+}
+
+@test "a path in neither document is a warning, not a failure: the build proceeds" {
+    printf 'borrow:\n  default:\n    dns.nameserverr: union\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run borrow_plan "$FIXTURES/base.yaml" "$FIXTURES/provider-a.yaml" \
+        "$BATS_TEST_TMPDIR/borrow.yaml" a
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"unknown path dns.nameserverr (in neither base.yaml nor the provider cache)"* ]]
+}
+
+@test "a path absent from the subscription but present in base is fine: base's value stands" {
+    printf 'borrow:\n  default:\n    dns.fake-ip-filter: union\n' >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run borrow_plan "$FIXTURES/base.yaml" "$FIXTURES/provider-b.yaml" \
+        "$BATS_TEST_TMPDIR/borrow.yaml" a
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"unknown path"* ]]
 }

@@ -13,46 +13,50 @@ _Avoid_: template, main config
 **cache**:
 The document mihomo fetches for a provider and keeps at
 `~/.config/mihomo/proxy_providers/<name>.yaml` — the airport's own config. The
-take spec's input.
+borrow spec's input.
 _Avoid_: provider, provider file
 
 **example**:
-A `config/*.example.*` file — copied into `user/`, after which the copy is that
-machine's to edit.
+A `config/*.example.*` file — copied to the real file's place (`config/` for
+`borrow.yaml.example`, `user/` for `providers.example.yaml`), after which the
+copy is that machine's to edit.
 _Avoid_: template
 
 **seed** (verb):
-To copy an example into `user/`. The example stays upstream; the copy is the
+To copy an example into place. The example stays upstream; the copy is the
 machine's.
 
-**lift**:
-To take a key out of a provider document.
-_Avoid_: extract, override
+**borrow**:
+To copy chosen paths out of a provider document into the runtime overlay. The
+provider keeps ownership of the data; it is borrowed fresh on every build rather
+than copied into base.
+_Avoid_: take, lift, extract, override
 
-**take spec**:
-`config/take.yaml` — the whole policy surface: a **default take** and, per
-provider, a **provider take**. There is no yq program to write.
-_Avoid_: lift rule, override, patch
+**borrow spec**:
+`config/borrow.yaml` — the whole policy surface, a `borrow:` map of rule blocks.
+Each block maps a dotted `path` to a `mode`; a **provider rule** is complete,
+and `default` is the fallback when a provider has none. There is no yq program
+to write.
+_Avoid_: take spec, lift spec, override, patch
 
-**default take**:
-The `take:` list — the entries lifted for any provider with no `per-provider:`
-entry of its own.
-_Avoid_: global take, base take, fallback
+**default rule**:
+The `borrow.default` block — the fallback rule for any known provider with no
+block of its own.
+_Avoid_: global block, base rule, fallback layer
 
-**provider take**:
-A `per-provider.<name>` list — that provider's own entries, applied on top of
-the default take: a repeated `path` wins with its own `mode`, a new path is
-added, and a default entry cannot be removed.
+**provider rule**:
+A `borrow.<name>` block — that provider's complete rule, replacing `default`
+wholesale rather than merging with it. `{}` borrows nothing.
 _Avoid_: per-provider take, override list
 
 **mode**:
-How a take entry lands: `replace` (the subscription's value wins wholesale) or
+How a borrow rule lands: `replace` (the subscription's value wins wholesale) or
 `union` (lists concatenate, subscription entries first, then base's, deduped;
 maps shallow-merge). There is no `keep` — base is already the fallback.
 _Avoid_: strategy, merge type
 
 **overlay**:
-What the take spec lifted out of one provider document
+What the borrow spec borrowed out of one provider document
 (`~/.local/state/mihomo/overlay.<provider>.yaml`), merged last so it wins over
 base and providers.
 _Avoid_: override, patch

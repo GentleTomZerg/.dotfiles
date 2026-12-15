@@ -1,0 +1,12 @@
+# Fixture: default fallback + complete per-provider rule + empty block.
+# `a` is a complete rule that replaces `default` wholesale (only nameserver);
+# `b` is an empty block (borrows nothing, legal and silent); `c` has no block
+# and falls back to `default`.
+borrow:
+  default:
+    dns.nameserver: union
+    dns.fake-ip-filter: union
+    hosts: union
+  a:
+    dns.nameserver: replace
+  b: {}

@@ -1,0 +1,41 @@
+# borrow.yaml — which paths of a subscription's own config are borrowed into the
+# runtime config, and how. This file is the whole policy surface; there is no yq
+# program to edit any more.
+#
+#   mode: replace   the subscription's value replaces base.yaml's, wholesale
+#   mode: union     lists concatenate (subscription entries first, then base's,
+#                   deduped) and maps shallow-merge with the subscription
+#                   winning per key; scalars behave as replace
+#
+# A path the subscription does not supply is a no-op: base.yaml is the fallback,
+# which is why there is no `keep`. A path in neither document is a warning on
+# every build and is skipped; an unknown mode stops `mio build`.
+#
+# Shape: `borrow.<provider>` (or `borrow.default`) maps a dotted path to its
+# mode. A provider block is a COMPLETE rule, not merged with `default`: when a
+# provider has its own block, that block is all it borrows; `default` is only
+# the fallback for a provider with no block. `{}` is legal and means "borrow
+# nothing". See config/borrow.yaml.example for a filled-out template.
+#
+# This file is ours, not the airport's, so a mistake in it is an error: a block
+# naming no provider in user/providers.yaml, a known provider with neither a
+# block nor a default, a duplicate path in one block, a non-map block, or an
+# unknown/missing mode stops `mio build` before anything is merged. Provider
+# data drifting is the other direction and stays a warning.
+#
+# Never borrowed: dns.listen and dns.proxy-server-nameserver. They describe this
+# machine's resolver socket, not the airport, so base.yaml owns both and the
+# port they name is base's to choose.
+borrow:
+  default:
+    # The nodes dial <id>.eixcloud.com; only the airport's hosts map pins the
+    # right edge per endpoint. Provider data, so it is borrowed rather than
+    # copied into base.yaml, where it would go stale on the next cache refresh.
+    hosts: union
+    dns.nameserver: replace
+    # Bootstraps the resolver hostnames above, so the two travel together.
+    dns.default-nameserver: replace
+    dns.nameserver-policy: union
+    # Union, not replace: the airport ships a long list of its own, but it must
+    # not drop base's mDNS/tailnet exceptions.
+    dns.fake-ip-filter: union

@@ -1,0 +1,7 @@
+# Fixture: the shipped config/borrow.yaml shape (map shorthand).
+borrow:
+  default:
+    dns.nameserver: union
+    dns.fake-ip-filter: union
+    dns.use-hosts: replace
+    hosts: union

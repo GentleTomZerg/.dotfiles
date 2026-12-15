@@ -8,7 +8,7 @@ setup() {
     export MIHOMO_HOME="$BATS_TEST_TMPDIR/home"
     export MIHOMO_STATE="$BATS_TEST_TMPDIR/state"
     export MIHOMO_BASE="$FIXTURES/base.yaml"
-    export MIHOMO_TAKE="$FIXTURES/take-union.yaml"
+    export MIHOMO_BORROW="$FIXTURES/borrow-union.yaml"
     export MIHOMO_PROVIDERS="$BATS_TEST_TMPDIR/providers.yaml"
     export MIHOMO_BIN="$FIXTURES/stub-mihomo.sh"
     export STUB_LOG="$BATS_TEST_TMPDIR/mihomo-calls.log"

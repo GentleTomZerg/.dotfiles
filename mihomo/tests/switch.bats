@@ -9,7 +9,7 @@ setup() {
     export MIHOMO_HOME="$BATS_TEST_TMPDIR/home"
     export MIHOMO_STATE="$BATS_TEST_TMPDIR/state"
     export MIHOMO_BASE="$FIXTURES/base.yaml"
-    export MIHOMO_TAKE="$FIXTURES/take-union.yaml"
+    export MIHOMO_BORROW="$FIXTURES/borrow-union.yaml"
     export MIHOMO_PROVIDERS="$BATS_TEST_TMPDIR/providers.yaml"
     export MIHOMO_BIN="$FIXTURES/stub-mihomo.sh"
     export STUB_LOG="$BATS_TEST_TMPDIR/mihomo-calls.log"
@@ -18,7 +18,7 @@ setup() {
     cp "$FIXTURES/provider-a.yaml" "$MIHOMO_HOME/proxy_providers/a.yaml"
     cp "$FIXTURES/provider-b.yaml" "$MIHOMO_HOME/proxy_providers/b.yaml"
     source "$MIHOMO_PROJECT/lib/common.sh"
-    source "$MIHOMO_PROJECT/lib/take.sh"
+    source "$MIHOMO_PROJECT/lib/borrow.sh"
     source "$MIHOMO_PROJECT/lib/build.sh"
 }
 
@@ -80,19 +80,19 @@ b" ]
 
     run mi_build
     [ "$status" -eq 0 ]
-    [[ "$output" == *"take: a: nothing - no provider cache yet"* ]]
+    [[ "$output" == *"borrow: a: nothing - no provider cache yet"* ]]
     [ "$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/runtime.yaml")" = '["https://doh.pub/dns-query","https://dns.alidns.com/dns-query"]' ]
 }
 
-@test "two active providers merge in list order and the later one wins a conflicting take path wholesale" {
+@test "two active providers merge in list order and the later one wins a conflicting borrow path wholesale" {
     # Lists replace rather than append (README §Where a setting goes), so a
     # conflicting path comes from the last provider in active:, not from both.
     yq -i '.active = ["a", "b"]' "$MIHOMO_PROVIDERS"
 
     run mi_build
     [ "$status" -eq 0 ]
-    [[ "$output" == *"take: a: "* ]]
-    [[ "$output" == *"take: b: "* ]]
+    [[ "$output" == *"borrow: a: "* ]]
+    [[ "$output" == *"borrow: b: "* ]]
 
     ns=$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/runtime.yaml")
     [[ "$ns" == *"airport-b.invalid"* ]]
@@ -177,11 +177,11 @@ b" ]
     [[ "$output" == *"cp $MIHOMO_PROJECT/config/providers.example.yaml"* ]]
 }
 
-@test "an invalid take spec stops the build before mihomo is asked anything" {
+@test "an invalid borrow spec stops the build before mihomo is asked anything" {
     # A hard failure is what gates the write now: a path in neither document only
     # warns (see validate.bats), an unknown mode is still fatal.
-    printf 'take:\n  - path: dns.nameserver\n    mode: unoin\n' >"$BATS_TEST_TMPDIR/take-bad.yaml"
-    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take-bad.yaml"
+    printf 'borrow:\n  default:\n    dns.nameserver: unoin\n' >"$BATS_TEST_TMPDIR/borrow-bad.yaml"
+    export MIHOMO_BORROW="$BATS_TEST_TMPDIR/borrow-bad.yaml"
 
     run mi_build
     [ "$status" -ne 0 ]
@@ -193,7 +193,7 @@ b" ]
     # `source mio.sh` in an interactive zsh happens AFTER OMZ's common-aliases
     # set mv='mv -i', and zsh expands aliases while parsing the sourced function
     # bodies. A bare `mv` then asks "overwrite …? (y/n [n])"; answered no (or
-    # EOF), $overlay stays `{}` and the take is dropped while the build reports
+    # EOF), $overlay stays `{}` and the borrow is dropped while the build reports
     # success. Hence `command mv` / `command rm` in lib/.
     command -v zsh >/dev/null 2>&1 || skip "zsh not installed"
     printf '{}\n' >"$MIHOMO_STATE/runtime.yaml"
@@ -202,7 +202,7 @@ b" ]
         alias mv="mv -i"
         alias rm="rm -i"
         source "$MIHOMO_PROJECT/lib/common.sh"
-        source "$MIHOMO_PROJECT/lib/take.sh"
+        source "$MIHOMO_PROJECT/lib/borrow.sh"
         source "$MIHOMO_PROJECT/lib/build.sh"
         mi_build
     '</dev/null
@@ -212,41 +212,56 @@ b" ]
     [[ "$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/runtime.yaml")" == *"airport-a.invalid"* ]]
 }
 
-# --- the take spec's own guards, which are ours and not provider drift ---
+# --- the borrow spec's own guards, which are ours and not provider drift ---
 
-@test "a per-provider block naming no provider stops the build and names it" {
-    cp "$FIXTURES/take-union.yaml" "$BATS_TEST_TMPDIR/take.yaml"
-    printf 'per-provider:\n  typo-name:\n    - path: hosts\n      mode: union\n' >>"$BATS_TEST_TMPDIR/take.yaml"
-    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take.yaml"
-
-    run mi_build
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"per-provider block(s) name no provider: typo-name"* ]]
-    [[ "$output" == *"known providers: a,b"* ]]
-    [ ! -f "$MIHOMO_STATE/runtime.yaml" ]
-}
-
-@test "a malformed entry in the take of an inactive provider still stops the build" {
-    cp "$FIXTURES/take-union.yaml" "$BATS_TEST_TMPDIR/take.yaml"
-    printf 'per-provider:\n  b:\n    - path: hosts\n      mode: unoin\n' >>"$BATS_TEST_TMPDIR/take.yaml"
-    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take.yaml"
+@test "a borrow block naming no provider stops the build and names it" {
+    printf 'borrow:\n  default:\n    hosts: union\n  typo-name:\n    hosts: union\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
+    export MIHOMO_BORROW="$BATS_TEST_TMPDIR/borrow.yaml"
 
     run mi_build
     [ "$status" -ne 0 ]
-    [[ "$output" == *"unknown mode unoin for path hosts (per-provider b)"* ]]
+    [[ "$output" == *"block typo-name names no known provider"* ]]
+    [[ "$output" == *"known: a, b"* ]]
     [ ! -f "$MIHOMO_STATE/runtime.yaml" ]
 }
 
-@test "the build lifts the provider take when that provider has one" {
-    cp "$FIXTURES/take-union.yaml" "$BATS_TEST_TMPDIR/take.yaml"
-    printf 'per-provider:\n  a:\n    - path: dns.nameserver\n      mode: replace\n' >>"$BATS_TEST_TMPDIR/take.yaml"
-    export MIHOMO_TAKE="$BATS_TEST_TMPDIR/take.yaml"
+@test "a malformed entry in the borrow of an inactive provider still stops the build" {
+    printf 'borrow:\n  default:\n    hosts: union\n  b:\n    hosts: unoin\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
+    export MIHOMO_BORROW="$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run mi_build
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"unknown mode unoin for path hosts (borrow b)"* ]]
+    [ ! -f "$MIHOMO_STATE/runtime.yaml" ]
+}
+
+@test "the build uses the provider's complete borrow rule and says where it came from" {
+    printf 'borrow:\n  default:\n    dns.nameserver: union\n    hosts: union\n  a:\n    dns.nameserver: replace\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
+    export MIHOMO_BORROW="$BATS_TEST_TMPDIR/borrow.yaml"
 
     run mi_build
     [ "$status" -eq 0 ]
+    [[ "$output" == *"borrow: a: dns.nameserver (provider borrow)"* ]]
     [ "$(yq -o=json -I=0 '.dns.nameserver' "$MIHOMO_STATE/overlay.a.yaml")" = \
       '["https://airport-a.invalid/api-query","https://doh.pub/dns-query"]' ]
-    # the default take's other paths still lift
-    [ "$(yq -o=json -I=0 '.hosts' "$MIHOMO_STATE/overlay.a.yaml")" = \
-      '{"base.example":"10.0.0.1","router-a.example":"192.168.1.1"}' ]
+    # complete replacement: default's hosts is not borrowed for a
+    [ "$(yq -o=json -I=0 '.hosts' "$MIHOMO_STATE/overlay.a.yaml")" = "null" ]
+}
+
+@test "the default fallback line carries no provider borrow marker" {
+    run mi_build
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"borrow: a: "* ]]
+    [[ "$output" != *"(provider borrow)"* ]]
+}
+
+@test "a missing borrow spec points at the example to copy" {
+    export MIHOMO_BORROW="$BATS_TEST_TMPDIR/no-such-borrow.yaml"
+
+    run mi_build
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"cp $MIHOMO_PROJECT/config/borrow.yaml.example"* ]]
 }

@@ -21,7 +21,7 @@ if [[ ! -d "$MIHOMO_PROJECT/lib" ]]; then
 fi
 
 source "$MIHOMO_PROJECT/lib/common.sh"
-source "$MIHOMO_PROJECT/lib/take.sh"
+source "$MIHOMO_PROJECT/lib/borrow.sh"
 source "$MIHOMO_PROJECT/lib/build.sh"
 source "$MIHOMO_PROJECT/lib/proxy.sh"
 

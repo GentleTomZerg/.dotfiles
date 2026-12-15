@@ -12,7 +12,7 @@
 # file is sourced from an interactive zsh, where OMZ's common-aliases has set
 # `mv='mv -i'`; zsh expands aliases when it parses a function body, so a bare
 # `mv` would prompt "overwrite …? (y/n [n])" and a declined answer would leave
-# $overlay as `{}` — the take silently dropped, with the build still succeeding.
+# $overlay as `{}` — the borrow silently dropped, with the build still succeeding.
 
 # mi_names_in FILE — every proxy-providers block name in FILE, one per line.
 # shellcheck disable=SC2016  # yq expressions are single-quoted deliberately: $base etc. are yq variables
@@ -50,7 +50,7 @@ function mi_cache_age() {
     fi
 }
 
-# mi_paths_in FILE — the lifted paths of an overlay, one per line.
+# mi_paths_in FILE — the borrowed paths of an overlay, one per line.
 function mi_paths_in() {
     yq -r '(.dns // {}) as $d
            | [$d | keys[] | "dns." + .] + [(keys[] | select(. != "dns"))]
@@ -84,16 +84,16 @@ function mi_provider_cache() {
     fi
 }
 
-# mi_overlay_summary FILE — the lifted paths on one comma-separated line.
+# mi_overlay_summary FILE — the borrowed paths on one comma-separated line.
 function mi_overlay_summary() {
     mi_paths_in "$1" | paste -sd, - | sed 's/,/, /g'
 }
 
-# mi_build [PROVIDER...] — lift, merge, validate, atomically replace the runtime.
+# mi_build [PROVIDER...] — borrow, merge, validate, atomically replace the runtime.
 # With no argument, builds the active set.
 # shellcheck disable=SC2120  # optional PROVIDER args; `mio build NAME` passes them
 function mi_build() {
-    local providers json sep tmpdir overlay empty p cache names diag orphans
+    local providers json sep tmpdir overlay empty p cache names diag level line
 
     if [[ ! -f "$MIHOMO_PROVIDERS" ]]; then
         mi_warn "no providers file at $MIHOMO_PROVIDERS"
@@ -104,19 +104,9 @@ function mi_build() {
         mi_warn "no base config at $MIHOMO_BASE"
         return 1
     fi
-
-    # take.yaml is ours, not the provider's: a malformed entry, or a block naming
-    # no provider, is a mistake that would otherwise lift nothing and say nothing
-    # — so both stop the build before anything is merged. Provider *data*
-    # drifting stays a warning (mi_take_warnings); this is the other direction.
-    if ! mi_take_validate_spec "$MIHOMO_TAKE"; then
-        return 1
-    fi
-    orphans=$(yq -r '."per-provider" // {} | keys | .[]' "$MIHOMO_TAKE" 2>/dev/null \
-        | grep -vxF -f <(mi_provider_names) || true)
-    if [[ -n "$orphans" ]]; then
-        mi_warn "take: per-provider block(s) name no provider: $(printf '%s\n' "$orphans" | paste -sd, -)"
-        mi_warn "  known providers: $(mi_provider_names | paste -sd, -)"
+    if [[ ! -f "$MIHOMO_BORROW" ]]; then
+        mi_warn "no borrow spec at $MIHOMO_BORROW"
+        mi_warn "  cp $MIHOMO_BORROW_SEED $MIHOMO_BORROW"
         return 1
     fi
 
@@ -150,8 +140,8 @@ function mi_build() {
     tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/mio.XXXXXX") || return 1
     mkdir -p "$MIHOMO_STATE"
 
-    # An empty document stands in for a provider never fetched, so the take spec
-    # is still validated against base.yaml on a fresh machine.
+    # An empty document stands in for a provider never fetched, so the borrow
+    # spec is still validated against base.yaml on a fresh machine.
     empty="$tmpdir/empty.yaml"
     printf '{}\n' >"$empty"
 
@@ -163,20 +153,23 @@ function mi_build() {
         local sub="$empty"
         [[ -f "$cache" ]] && sub="$cache"
 
-        if ! MI_TAKE_PROVIDER="$p" mi_take_validate "$MIHOMO_BASE" "$sub" "$MIHOMO_TAKE"; then
+        # One call per provider: validates the whole spec, resolves this rule,
+        # warns on unknown paths, writes the overlay, and returns its level.
+        if ! level=$(mi_borrow plan "$MIHOMO_BASE" "$sub" "$MIHOMO_BORROW" \
+            "$p" "$names" "$tmpdir/overlay.$p.yaml"); then
             command rm -rf "$tmpdir"
             return 1
         fi
+        command mv "$tmpdir/overlay.$p.yaml" "$MIHOMO_STATE/overlay.$p.yaml"
 
         if [[ -f "$cache" ]]; then
-            if ! MI_TAKE_PROVIDER="$p" mi_take_overlay "$MIHOMO_BASE" "$cache" "$MIHOMO_TAKE" >"$MIHOMO_STATE/overlay.$p.yaml"; then
-                command rm -rf "$tmpdir"
-                return 1
+            line="borrow: $p: $(mi_overlay_summary "$MIHOMO_STATE/overlay.$p.yaml")"
+            if [[ "$level" == provider ]]; then
+                line="$line (provider borrow)"
             fi
-            mi_info "take: $p: $(mi_overlay_summary "$MIHOMO_STATE/overlay.$p.yaml")"
+            mi_info "$line"
         else
-            printf '{}\n' >"$MIHOMO_STATE/overlay.$p.yaml"
-            mi_info "take: $p: nothing - no provider cache yet"
+            mi_info "borrow: $p: nothing - no provider cache yet"
         fi
 
         # Later providers win a conflicting path, so merge in list order.
@@ -210,7 +203,7 @@ function mi_build() {
         return 1
     fi
 
-    # `mihomo -t` parses the whole config, so a malformed lifted dns: dies here.
+    # `mihomo -t` parses the whole config, so a malformed borrowed dns: dies here.
     # The validator reads the temp file; the runtime is only replaced once it passes.
     if ! diag=$("$MIHOMO_BIN" -t -d "$MIHOMO_HOME" -f "$tmpdir/runtime.yaml" 2>&1); then
         mi_warn "runtime config failed '$MIHOMO_BIN -t'; not written"
@@ -224,11 +217,11 @@ function mi_build() {
     if [[ "$(printf '%s\n' "$providers" | wc -l | tr -d ' ')" -gt 1 ]]; then
         : >"$tmpdir/winners"
         while IFS= read -r p; do
-            while IFS= read -r lifted; do
-                [[ -n "$lifted" ]] && printf '%s %s\n' "$lifted" "$p" >>"$tmpdir/winners"
+            while IFS= read -r borrowed; do
+                [[ -n "$borrowed" ]] && printf '%s %s\n' "$borrowed" "$p" >>"$tmpdir/winners"
             done <<<"$(mi_paths_in "$MIHOMO_STATE/overlay.$p.yaml")"
         done <<<"$providers"
-        awk '{winner[$1] = $2} END {for (k in winner) printf "take: %s <- %s (later active wins)\n", k, winner[k]}' \
+        awk '{winner[$1] = $2} END {for (k in winner) printf "borrow: %s <- %s (later active wins)\n", k, winner[k]}' \
             "$tmpdir/winners" | sort
     fi
 

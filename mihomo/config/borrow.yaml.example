@@ -1,0 +1,70 @@
+# ============================================================================
+# borrow.yaml.example — annotated template for config/borrow.yaml
+# ============================================================================
+#
+# Copy to config/borrow.yaml to start from a documented template:
+#
+#   cp config/borrow.yaml.example config/borrow.yaml
+#
+# The shape:
+#
+#   borrow:
+#     default:        the fallback rule for any provider without its own block
+#     <provider>:     a COMPLETE rule for that provider, replacing `default`
+#
+# Each block maps a dotted path to how it is borrowed from the subscription:
+#   replace   the subscription's value replaces base.yaml's wholesale
+#   union     lists concatenate (subscription first, then base, deduped); maps
+#             shallow-merge with the subscription winning per key; scalars
+#             behave as replace
+#
+# A provider block is NOT merged with `default`. If a provider needs only one
+# mode changed, restate every path it should borrow. To borrow nothing for a
+# provider, give it an empty block (`local: {}`). To share an identical policy,
+# duplicate the block or use a YAML alias (`airport-3: *airport-2`).
+#
+# Every provider name in user/providers.yaml must resolve to its own block or
+# to `default`, or `mio build` stops; so does a block naming an unknown
+# provider, a duplicate path in one block, a non-map block, or an unknown
+# missing mode. A path in neither base.yaml nor the subscription cache only
+# warns (provider data drifts). An empty `{}` block is legal and silent.
+#
+# Never borrow dns.listen or dns.proxy-server-nameserver: base.yaml owns this
+# machine's resolver socket and its port.
+# ============================================================================
+
+borrow:
+  # The universal fallback. A provider without a block borrows exactly this.
+  default:
+    # Provider-owned node hostnames (pins the right edge per endpoint).
+    hosts: union
+
+    # The airport's resolver replaces ours wholesale.
+    dns.nameserver: replace
+
+    # Bootstraps the resolver hostnames above; travels with nameserver.
+    dns.default-nameserver: replace
+
+    # Subscription domains -> its own resolver; base keeps tailnet MagicDNS.
+    dns.nameserver-policy: union
+
+    # Union keeps base's mDNS/tailnet exceptions next to the airport's list.
+    dns.fake-ip-filter: union
+
+  # Example provider with a complete rule, not an overlay on `default`.
+  # It changes nameserver to union (keeps base's resolvers as fallback),
+  # borrows dns.use-hosts, and deliberately restates hosts and fake-ip-filter;
+  # paths not listed here (e.g. dns.default-nameserver) are not borrowed.
+  # Rename to a provider in user/providers.yaml; `airport-1` matches
+  # config/providers.example.yaml.
+  airport-1:
+    hosts: union
+    dns.nameserver: union
+    dns.use-hosts: replace
+    dns.fake-ip-filter: union
+
+  # Example: borrow nothing for this provider — base.yaml is the whole config.
+  # `local: {}`
+
+  # Example: identical policy to airport-1 via a whole-map YAML alias.
+  # `airport-2: *airport-1`

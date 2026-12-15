@@ -260,7 +260,7 @@ zsh vi-mode is configured in `zshrc/.zshrc`; in the macOS terminal, copy/paste u
 
 ## Phase 4 — Proxy (mihomo)
 
-> [`mihomo/README.md`](mihomo/README.md) is the map and [`mihomo/SPEC.md`](mihomo/SPEC.md) the design. `config/base.yaml` is a publishable skeleton (empty `proxy-providers`, `include-all` groups, TUN + DNS); the subscription lives in the **gitignored** `user/providers.yaml`; `config/take.yaml` says which of its keys get lifted. `mio build` merges base + active providers + the lifted overlay with `yq`, hands the result to `mihomo -t`, and writes it to `~/.local/state/mihomo/runtime.yaml` — **outside the repo, because it contains your token**.
+> [`mihomo/README.md`](mihomo/README.md) is the map and [`mihomo/SPEC.md`](mihomo/SPEC.md) the design. `config/base.yaml` is a publishable skeleton (empty `proxy-providers`, `include-all` groups, TUN + DNS); the subscription lives in the **gitignored** `user/providers.yaml`; `config/borrow.yaml` says which of its keys get borrowed. `mio build` merges base + active providers + the borrowed overlay with `yq`, hands the result to `mihomo -t`, and writes it to `~/.local/state/mihomo/runtime.yaml` — **outside the repo, because it contains your token**.
 
 > `mio` is a sourced shell function (it must be able to export proxy variables into your shell), so the runbook sources `~/stow/mihomo/mio.sh` explicitly rather than relying on a fresh login.
 

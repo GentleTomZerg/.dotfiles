@@ -10,7 +10,7 @@ setup() {
     export MIHOMO_HOME="$BATS_TEST_TMPDIR/home"
     export MIHOMO_STATE="$BATS_TEST_TMPDIR/state"
     export MIHOMO_BASE="$FIXTURES/base.yaml"
-    export MIHOMO_TAKE="$FIXTURES/take-union.yaml"
+    export MIHOMO_BORROW="$FIXTURES/borrow-union.yaml"
     export MIHOMO_PROVIDERS="$BATS_TEST_TMPDIR/providers.yaml"
     export MIHOMO_BIN="$FIXTURES/stub-mihomo.sh"
     export STUB_LOG="$BATS_TEST_TMPDIR/mihomo-calls.log"
@@ -19,7 +19,7 @@ setup() {
     cp "$FIXTURES/provider-a.yaml" "$MIHOMO_HOME/proxy_providers/a.yaml"
 
     source "$MIHOMO_PROJECT/lib/common.sh"
-    source "$MIHOMO_PROJECT/lib/take.sh"
+    source "$MIHOMO_PROJECT/lib/borrow.sh"
     source "$MIHOMO_PROJECT/lib/build.sh"
     source "$MIHOMO_PROJECT/lib/proxy.sh"
 

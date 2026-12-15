@@ -11,7 +11,7 @@ mio start                 build → sudo → launch → full status battery. 0 o
 mio stop                  kill mihomo; on macOS reset the DNS of the *recorded* service.
 mio restart               stop + start.
 mio status                the check battery; also usable while stopped (fails cleanly).
-mio build                 merge + take + `mihomo -t`. No sudo, no launch. For bats and "did my edit work?".
+mio build                 borrow + merge + `mihomo -t`. No sudo, no launch. For bats and "did my edit work?".
 mio switch                list providers, active one starred, with cache age.
 mio switch <name>         set `active: [<name>]`, build that config, restart if running.
 mio env on|off            export/unset proxy vars in the CURRENT shell.
@@ -34,7 +34,7 @@ source $HOME/stow/mihomo/mio.sh
 ```
 
 - `mio.sh` hardcodes `MIHOMO_PROJECT="$HOME/stow/mihomo"` — no `$0`/`%x`/`:A:h` self-location, no `MIHOMO_PROJECT` env var. `$HOME/stow` exists on every machine, so the literal path is the abstraction.
-- `mio.sh` sources `$MIHOMO_PROJECT/lib/{common,take,build,proxy}.sh` by absolute path.
+- `mio.sh` sources `$MIHOMO_PROJECT/lib/{common,borrow,build,proxy}.sh` by absolute path.
 - `lib/*.sh` stay **dual-shell** (bats loads them under bash): no arrays, never `read -r path` (zsh ties `path` to `$PATH`).
 - No zsh-only syntax anywhere, so `mio.sh` remains loadable by bash (`source` it there if you ever want it).
 
@@ -59,18 +59,19 @@ Nothing derived is written into the repo. The repo holds **no secret**; the only
 ├── mio.sh                        zsh/bash glue: env, dispatch
 ├── config/
 │   ├── base.yaml                 was templates/base.yaml
-│   ├── take.yaml                 was user/provider-lift.yq + its example
+│   ├── borrow.yaml               the borrow policy (was user/provider-lift.yq)
+│   ├── borrow.yaml.example       annotated borrow policy template
 │   └── providers.example.yaml
 ├── user/
 │   └── providers.yaml            🔒 gitignored · your token · `active:` lives here
 ├── lib/
 │   ├── common.sh                 env defaults, die/warn, log path
-│   ├── take.sh                   take: engine (union/replace + strict validation)
+│   ├── borrow.sh                 borrow: engine (union/replace + strict validation)
 │   ├── build.sh                  merge → validate → write $MIHOMO_STATE
 │   └── proxy.sh                  start/stop/status/env/switch
 └── tests/
-    ├── fixtures/{base.yaml,provider-a.yaml,provider-b.yaml,take-*.yaml}
-    ├── take.bats
+    ├── fixtures/{base.yaml,provider-a.yaml,provider-b.yaml,borrow-*.yaml}
+    ├── borrow.bats
     ├── validate.bats
     ├── switch.bats
     └── cli.bats
@@ -78,38 +79,60 @@ Nothing derived is written into the repo. The repo holds **no secret**; the only
 $HOME/.config/mihomo/             mihomo's home, plain dir, not git, not stowed
 $HOME/.local/state/mihomo/
 ├── runtime.<provider>.yaml        merged, contains the token → stays outside the repo
-└── overlay.<provider>.yaml        what take: lifted — the "why is my dns like that" file
+└── overlay.<provider>.yaml        what borrow: borrowed — the "why is my dns like that" file
 ```
 
-### 3.3 `config/take.yaml`
+### 3.3 `config/borrow.yaml`
+
+`config/borrow.yaml` is the whole policy surface. It is one `borrow:` map keyed
+by provider name plus `default`, and each block maps a dotted path to its mode:
 
 ```yaml
-take:
-  - path: hosts
-    mode: union
-  - path: dns.nameserver
-    mode: replace
-  - path: dns.default-nameserver
-    mode: replace
-  - path: dns.nameserver-policy
-    mode: union
-  - path: dns.fake-ip-filter
-    mode: union
+borrow:
+  default:
+    hosts: union
+    dns.nameserver: replace
+    dns.default-nameserver: replace
+    dns.nameserver-policy: union
+    dns.fake-ip-filter: union
+  airport-2:          # a complete rule for that provider, not merged with default
+    hosts: union
+    dns.nameserver: union
+    dns.use-hosts: replace
+    dns.fake-ip-filter: union
 ```
+
+`config/borrow.yaml.example` is the annotated template (copied to
+`config/borrow.yaml` to start over) showing a complete provider rule, an empty
+block and a whole-map YAML alias.
 
 Rules:
 
 - `mode: replace` — the subscription's value replaces base's at `path`, wholesale.
 - `mode: union` — **subscription entries first, then base's**, consistent with "later wins" everywhere else in this system. Lists concatenate in that order and dedupe (first occurrence kept, so a subscription entry shadows an identical base entry); maps shallow-merge with the subscription winning per key; scalars behave as `replace`.
 - **Only two modes.** No `keep`: base is already the fallback, because a path the subscription does not supply is simply omitted from the overlay and base's value stands.
-- **Two levels, additive.** `take:` is the **default take**, applied to every provider; `per-provider.<name>` is that provider's **provider take**, applied on top of it. An entry whose `path` the default take already has **replaces** it, `mode` included; a path the default take does not have is **appended**. Every path therefore appears once — a `path` repeated inside one block is a hard failure rather than a silent last-wins — and a provider take can add but never remove — which is a rule on the default take: it may hold only paths every provider can take, and a path that is not universally safe belongs in the provider block that needs it.
-- **Severity follows ownership.** The cache is the airport's data, so drift in it is a warning (`mi_take_warnings`). `take.yaml` is ours, so a mistake in it is a hard failure: a malformed entry (no `path`, unknown `mode`) in **any** block — including a provider that is not active — and a `per-provider:` block naming no provider in `providers.yaml` both stop `mio build` before anything is merged. An empty `per-provider` block lifts nothing extra, which is never what the writer meant, so it warns and the build proceeds.
-- Structural validation runs once over the whole spec (`mi_take_validate_spec`); the cache-dependent "path in neither document" check still runs per active provider, because an inactive provider has no cache to compare against. The provider name travels to the engine as `MI_TAKE_PROVIDER`: `mi_take_validate` and `mi_take_overlay` keep their `BASE SUB TAKE` signature, and `mi_build` is the only caller that sets it. The one rule that is not in `mi_take_validate_spec` is "this block names a provider", because that needs `providers.yaml` and `take.sh` deliberately knows nothing about it — `mi_build` checks it before calling.
-- A `take:` entry whose path the subscription lacks is a **no-op**, not an error.
-- Validation splits by whose data is missing. A `path` in neither `base.yaml` nor the cache is a **warning on every build** (`mi_take_warnings`), and the entry is skipped: provider schemas drift, and refusing to launch over a key someone else stopped shipping is the wrong trade. An unknown or missing `mode`, or an entry with no `path`, is still a **hard failure** that stops `mio build` before the binary is asked anything.
-- **Ownership rule** (settled while getting the e-ix subscription to work): base owns *this machine* — ports, TUN, `dns.listen`, `dns.proxy-server-nameserver` — and take owns *the provider's network* — resolvers, node hostnames, filters. The two DNS keys are therefore never lifted, and the port they share is base's to choose. Lifting `proxy-server-nameserver` without also owning `listen` is what a cross-file coupling looks like: the lifted value names a socket that base may not have created.
+- **Complete provider rule, `default` fallback.** `borrow.<name>` is that provider's whole rule; `borrow.default` is used only when a provider has no block of its own. There is no merge: to change one mode a provider restates every path it borrows, and removing a path is just omitting it. `{}` is legal and silent ("borrow nothing"). `default` is optional when every known provider has a block; every known provider must resolve to its own block or to `default`, or the build stops.
+- **Severity follows ownership.** The cache is the airport's data, so drift in it is a warning. `borrow.yaml` is ours, so a mistake in it is a hard failure: a malformed rule (empty path, duplicate path in one block, unknown or missing mode, non-map block) in **any** block — including an inactive provider — a block naming no provider in `providers.yaml`, and a known provider with neither a block nor `default` all stop `mio build` before anything is merged. Duplicate map keys are checked explicitly because yq v4.54.1 accepts them and lets the last win.
+- **One seam (#43).** `lib/borrow.sh` exposes one function with two actions:
+  `mi_borrow validate SPEC KNOWN_NAMES` (spec-only lint, diagnostics on stderr,
+  empty stdout, exit 0/1) and
+  `mi_borrow plan BASE SUB SPEC PROVIDER KNOWN_NAMES OUT` (validates the whole
+  spec, resolves one provider's rule, warns on unknown paths, writes the overlay
+  to `OUT`, prints the applied level `default`/`provider` on stdout, diagnostics
+  on stderr, exit 0/1). `KNOWN_NAMES` is one newline-separated argument; the
+  module never reads `providers.yaml`. Both actions come from one evaluation of
+  one yq program, so validation, warnings, resolution and overlay cannot
+  disagree; the orphan-provider check lives in the module. `build.sh` calls
+  `plan` once per active provider (passing an empty `{}` document when the cache
+  is absent), with no hidden environment variable and no required call order.
+  The applied rule is reported by the same call (#42): the `mio build` line gains
+  `(provider borrow)` when the provider's own block applied and stays quiet when
+  `default` did.
+- A borrow rule whose path the subscription lacks is a **no-op**, not an error.
+- Validation splits by whose data is missing. A `path` in neither `base.yaml` nor the cache is a **warning on every build**, and the entry is skipped: provider schemas drift, and refusing to launch over a key someone else stopped shipping is the wrong trade. An unknown or missing `mode`, an empty path, a duplicate path or another spec mistake is still a **hard failure** that stops `mio build` before the binary is asked anything.
+- **Ownership rule** (settled while getting the e-ix subscription to work): base owns *this machine* — ports, TUN, `dns.listen`, `dns.proxy-server-nameserver` — and borrow rules name what is borrowed from *the provider's network* — resolvers, node hostnames, filters. The two DNS keys are therefore never borrowed, and the port they share is base's to choose. Borrowing `proxy-server-nameserver` without also owning `listen` is what a cross-file coupling looks like: the borrowed value names a socket that base may not have created.
 - `dns.listen` is not optional decoration: with no `listen` key mihomo opens no DNS socket at all (verified on v1.19.34), so a `proxy-server-nameserver: udp://127.0.0.1:<port>` has nothing to talk to. Base binds it on loopback, since its only consumer is mihomo itself.
-- `hosts` is lifted rather than copied into base because it is per-endpoint provider data: e-ix's 62 nodes dial five `<id>.eixcloud.com` names, and only its `hosts` map pins the intended edge for each.
+- `hosts` is borrowed rather than copied into base because it is per-endpoint provider data: e-ix's 62 nodes dial five `<id>.eixcloud.com` names, and only its `hosts` map pins the intended edge for each.
 - With `union` on `dns.fake-ip-filter`, the hand-mirrored `+.lan +.local +.ts.net +.tailscale.com +.market.xiaomi.com` list inside the old yq program **dies** — that duplication was the point of this refactor.
 - Why subscription-first: for `fake-ip-filter` order is irrelevant (it is a set), but for `nameserver` it decides which resolver answers first — base-first would let `doh.pub` answer for the airport's own node domains before the airport's resolver is consulted. Subscription-first also means the engine has one order rule everywhere, so `union` needs no per-path explanation.
 
@@ -122,9 +145,9 @@ Rules:
   ```
 
   The list separates *"subscription I know about"* from *"subscription currently emitted"* — so a spare keeps its token while inert.
-- `mio build` emits **only** the `active:` providers, in list order, into one `runtime.<name>.yaml` per provider… or one merged file when `active:` has more than one entry (later providers win for conflicting `take:` paths, and the build prints which provider supplied each path).
+- `mio build` emits **only** the `active:` providers, in list order, into one `runtime.<name>.yaml` per provider… or one merged file when `active:` has more than one entry (later providers win for conflicting borrow paths, and the build prints which provider supplied each path).
 - `mio switch <name>` rewrites the `active:` key in place with yq, builds, restarts if running.
-- Stale-cache safety: a provider that is not in `active:` is never read, even if `proxy_providers/<name>.yaml` exists (`take:` reads paths from `providers.yaml`, never a glob).
+- Stale-cache safety: a provider that is not in `active:` is never read, even if `proxy_providers/<name>.yaml` exists (`borrow` reads paths from `providers.yaml`, never a glob).
 - Accepted wart: `cache.db` group selection is shared across providers, so a group may point at a node the new provider lacks; mihomo falls back to the first entry. `mi_switch` prints a line saying so when more than one block exists.
 
 ## 4. macOS DNS
@@ -137,8 +160,8 @@ Rules:
 
 ```text
 mio build <provider>
-  read config/base.yaml + user/providers.yaml + config/take.yaml
-  for each take entry: lift from proxy_providers/<provider>.yaml → overlay.<provider>.yaml
+  read config/base.yaml + user/providers.yaml + config/borrow.yaml
+  for each active provider: mi_borrow plan ... → overlay.<provider>.yaml
   merge base * providers(active only) * overlay      (later wins)
   write $MIHOMO_STATE/runtime.<provider>.yaml  (tmp + mv; a killed build leaves no half config)
   mihomo -t -d $MIHOMO_HOME -f <runtime>              (hard fail, prints validator output)
@@ -150,9 +173,9 @@ mio build <provider>
 
 | file | covers |
 | --- | --- |
-| `take.bats` | union order/dedupe, replace of a whole subtree, missing key ⇒ no-op, empty list ⇒ no-op, deep path (`dns.fake-ip-filter`), a provider take overriding one path's mode, appending a path the default take lacks, and an unnamed provider falling back to the default byte for byte |
-| `validate.bats` | unknown `mode` → hard fail; a `path` in neither document → warning on stderr, build proceeds; absent-but-declared path → silent no-op; a malformed entry in a provider take → hard fail naming the block; a path repeated in one block → hard fail; an empty provider take → warning |
-| `switch.bats` | `active:` rewrite, name without a block → error, non-active provider's stale cache never read, `per-provider:` block naming no provider → error, a malformed provider take for an inactive provider → error, the provider take lifted into `overlay.<name>.yaml`, golden `runtime.yaml` diff |
+| `borrow.bats` | union order/dedupe, replace of a whole subtree, missing key ⇒ no-op, empty list ⇒ no-op, deep path (`dns.fake-ip-filter`), a complete provider rule replacing `default` wholesale (no leftover paths), a provider with no block falling back to `default`, an empty `{}` block borrowing nothing |
+| `validate.bats` | unknown/missing `mode` → hard fail; empty path, non-map block, duplicate path → hard fail; malformed rule in an inactive provider → hard fail naming the block; orphan provider block → hard fail listing known providers; provider with no block and no `default` → hard fail; a `path` in neither document → warning on stderr, build proceeds; absent-but-declared path → silent no-op; empty provider block → legal and silent |
+| `switch.bats` | `active:` rewrite, name without a block → error, non-active provider's stale cache never read, missing borrow spec points at `borrow.yaml.example`, orphan provider block → error, a malformed rule for an inactive provider → error, the provider's complete rule borrowed into `overlay.<name>.yaml` with `(provider borrow)` provenance, default fallback line unmarked |
 | `cli.bats` | verb dispatch, unknown verb, `mio env` output shape, unset env errors |
 
 `start`/`stop`/`status` are **not** tested — privileged and network-bound. README says so.
@@ -204,7 +227,7 @@ Repo edits that ride along (done):
   `/mihomo/user/`, plus a `/mihomo/.config/` guard that stays while any
   root-owned leftover remains in the repo tree.
 - `zshrc/.zshrc`: sources `~/stow/mihomo/mio.sh` instead of the old helper.
-- `README.md` Phase 4 and `GLOSSARY.md` rewritten for `mio`, `take:` and the new
+- `README.md` Phase 4 and `GLOSSARY.md` rewritten for `mio`, `borrow` and the new
   paths; `tmuxifier/layouts/dotfiles.session.sh` no longer roots a window at the
   old package directory.
 
@@ -223,7 +246,7 @@ Repo edits that ride along (done):
    rewrites `active:` and rebuilds; `_mio_switch` in `mio.sh` restarts when
    `mi_running` says so. That keeps the build function free of process control,
    which is what lets it be unit-tested without sudo.
-3. **`hosts` is lifted from the subscription, not carried by base.** SPEC §3.3 planned `hosts: union`; the migration dropped it after a cache that happened not to include it, and the real cost showed up later: without the map, every node dial went to the edge the resolver answers with instead of the one the airport pinned, and the proxy half-worked. It is back, `union`, and base no longer holds a copy. The same round moved `dns.listen` and `dns.proxy-server-nameserver` into base permanently (they name a socket on this machine), and made a path in neither document a warning rather than a build failure.
+3. **`hosts` is borrowed from the subscription, not carried by base.** SPEC §3.3 planned `hosts: union`; the migration dropped it after a cache that happened not to include it, and the real cost showed up later: without the map, every node dial went to the edge the resolver answers with instead of the one the airport pinned, and the proxy half-worked. It is back, `union`, and base no longer holds a copy. The same round moved `dns.listen` and `dns.proxy-server-nameserver` into base permanently (they name a socket on this machine), and made a path in neither document a warning rather than a build failure.
 4. **`yq -i` is banned on `user/providers.yaml`.** It holds the token, and yq
    writes partial output as it evaluates, so a failing expression truncates the
    file (this happened during the migration). `mi_switch` now writes to a temp
@@ -251,9 +274,17 @@ Repo edits that ride along (done):
     interactive zsh where OMZ's `common-aliases` has set `mv='mv -i'`; zsh
     expands aliases while parsing the sourced function bodies, so a bare `mv`
     prompted "overwrite …? (y/n [n])" on every build. A declined answer left
-    `$overlay` as `{}` — the take silently dropped, the build still reporting
+    `$overlay` as `{}` — the borrow silently dropped, the build still reporting
     success. Pinned by the zsh test in `tests/switch.bats`.
 11. **`mi_start --no-build`.** `mio switch NAME` used to build twice: once in
     `mi_switch`, once in the `mi_start` that `mi_restart` calls. `_mio_switch`
     now passes `--no-build`, so one switch is one `mihomo -t` and one write of
     `$MIHOMO_RUNTIME`. `mio start`/`mio restart` still build.
+12. **Borrow vocabulary and one-seam engine (issues #42/#43/#47/#48).**
+    `take.yaml`/`take.sh`/`mi_take_*`/`MI_TAKE_PROVIDER` became
+    `borrow.yaml`/`borrow.sh`/`mi_borrow` with `validate` and `plan` actions;
+    the additive two-level model became complete per-provider rules with a
+    `default` fallback and `path: mode` map shorthand; `config/borrow.yaml.example`
+    is the annotated template; the build's info lines and the multi-provider
+    winner lines use the `borrow:` prefix; `overlay.<provider>.yaml` keeps its
+    name for the generated overlay.
