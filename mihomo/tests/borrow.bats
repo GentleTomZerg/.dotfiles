@@ -138,3 +138,28 @@ borrow_plan() {
     [ "$output" = "provider" ]
     [ "$(yq -o=json -I=0 '.' "$OUT")" = "{}" ]
 }
+
+@test "long form relocates a borrowed value to its to path" {
+    printf 'borrow:\n  default:\n    dns.nameserver:\n      mode: replace\n      to: dns.proxy-server-nameserver\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run borrow_plan a "$BATS_TEST_TMPDIR/borrow.yaml"
+    [ "$status" -eq 0 ]
+    [ "$output" = "default" ]
+    [ "$(yq -o=json -I=0 '.dns.proxy-server-nameserver' "$OUT")" = \
+      '["https://airport-a.invalid/api-query","https://doh.pub/dns-query"]' ]
+    [ "$(yq -o=json -I=0 '.dns.nameserver' "$OUT")" = "null" ]
+}
+
+@test "YAML merge builds a provider rule and explicit entries override it" {
+    printf 'borrow:\n  default: &default\n    hosts: union\n    dns.nameserver: replace\n  a:\n    <<: *default\n    dns.nameserver: union\n' \
+        >"$BATS_TEST_TMPDIR/borrow.yaml"
+
+    run borrow_plan a "$BATS_TEST_TMPDIR/borrow.yaml"
+    [ "$status" -eq 0 ]
+    [ "$output" = "provider" ]
+    [ "$(yq -o=json -I=0 '.hosts' "$OUT")" = \
+      '{"base.example":"10.0.0.1","router-a.example":"192.168.1.1"}' ]
+    [ "$(yq -o=json -I=0 '.dns.nameserver' "$OUT")" = \
+      '["https://airport-a.invalid/api-query","https://doh.pub/dns-query","https://dns.alidns.com/dns-query"]' ]
+}

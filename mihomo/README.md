@@ -24,7 +24,9 @@ only run-time state mihomo creates as root (`cache.db`, `proxy_providers/`,
 ├── config/providers.example.yaml         ✅ committed · copy to user/
 ├── user/providers.yaml                   🔒 gitignored · YOUR TOKEN LIVES HERE
 ├── lib/{common,borrow,build,proxy}.sh    ✅ committed · dual-shell, no secrets
-├── tests/*.bats                          ✅ committed · 67 tests, offline
+├── engine/                               ✅ committed · Go borrow engine + tests
+├── bin/mio                               🔒 gitignored · built per machine
+├── tests/*.bats                          ✅ committed · 69 shell tests, offline
 └── SPEC.md                               ✅ committed · the design, decided
 
 ~/.config/mihomo/                         mihomo's home · not git, not stowed
@@ -113,9 +115,13 @@ replace — and `mio build` prints `borrow: <path> <- <provider>` to say so.
 
 ## borrow
 
-`config/borrow.yaml` is the whole policy surface. There is no yq program to edit.
-Each rule maps a dotted path to its mode (`path: mode`); a block is keyed by
-provider name, with `default` as the fallback when a provider has no block:
+`config/borrow.yaml` is the whole policy surface. It is evaluated by the Go
+borrow engine in `engine/` (exposed as `mio borrow validate|plan` and called by
+`lib/borrow.sh`); there is no yq program to edit. Each rule maps a dotted path
+to its mode (`path: mode`), or uses the long form with `mode` and an optional
+`to` destination path when the borrowed value lands somewhere else; a block is
+keyed by provider name, with `default` as the fallback when a provider has no
+block:
 
 ```yaml
 borrow:
@@ -131,9 +137,19 @@ borrow:
     dns.use-hosts: replace
 ```
 
+Long form, for relocating a borrowed value:
+
+```yaml
+borrow:
+  default:
+    dns.nameserver:
+      mode: replace
+      to: dns.proxy-server-nameserver
+```
+
 `config/borrow.yaml.example` is the annotated template, showing a complete
-provider rule, an empty block, and YAML aliasing; copy it over `config/borrow.yaml`
-to start from a documented spec.
+provider rule, an empty block, long-form `to`, and YAML alias/merge sharing;
+copy it over `config/borrow.yaml` to start from a documented spec.
 
 | mode | |
 | --- | --- |
@@ -151,16 +167,17 @@ before anything is launched.
 
 A provider block is a **complete rule**, not an additive overlay on `default`.
 If a provider has its own block, that block is all it borrows — to change one
-mode, restate every path; to borrow nothing, give it `{}`. A provider with no
-block falls back to `borrow.default`. Every provider named in
-`user/providers.yaml` must resolve to its own block or to `default`; otherwise
-`mio build` stops.
+mode, restate every path, or construct the block with standard YAML merging
+(`<<: *default`) / a whole-map alias; explicit keys override merged keys. To
+borrow nothing, give it `{}`. A provider with no block falls back to
+`borrow.default`. Every provider named in `user/providers.yaml` must resolve to
+its own block or to `default`; otherwise `mio build` stops.
 
 A block naming no provider in `providers.yaml` also stops the build: that file
 is ours, and a typo there would borrow nothing and say nothing. So does a
-malformed rule (unknown or missing mode, duplicate path in one block, non-map
-block) in any block, active or not. An empty `{}` block is legal and silent —
-it means "borrow nothing".
+malformed rule (unknown or missing mode, unknown long-form key, empty `to`,
+duplicate path in one block, non-map block) in any block, active or not. An
+empty `{}` block is legal and silent — it means "borrow nothing".
 
 One rule decides who owns a key: base owns **this machine** (ports, TUN, the
 DNS socket it listens on, the resolver it talks to itself), while borrow rules
@@ -205,14 +222,20 @@ as a resolver.
 
 ## Tests
 
+Build the borrow engine once per machine, then run both suites:
+
 ```bash
-bats mihomo/tests          # 67 tests, no network, no sudo, no real mihomo
+(cd ~/stow/mihomo/engine && go build -o ../bin/mio .)
+(cd ~/stow/mihomo/engine && go test ./...)   # borrow module + CLI adapter, offline
+bats ~/stow/mihomo/tests                     # 69 shell/wrapper tests, offline
 ```
 
-`MIHOMO_BIN` is a seam: the suite points it at `tests/fixtures/stub-mihomo.sh`,
-so nobody shells out to the real binary. `start`/`stop`/`restart` are stubbed
-out entirely — only their *dispatch* is tested. The verbs that need a live proxy
-(`start`, `status`'s four probes, the macOS DNS write) are verified by hand.
+`bats` drives `mi_borrow`, so build `bin/mio` first; the wrapper fails with the
+exact build command if the binary is missing. `MIHOMO_BIN` is a seam: the shell
+suite points it at `tests/fixtures/stub-mihomo.sh`, so nobody shells out to the
+real binary. `start`/`stop`/`restart` are stubbed out entirely — only their
+*dispatch* is tested. The verbs that need a live proxy (`start`, `status`'s
+four probes, the macOS DNS write) are verified by hand.
 
 ## Troubleshooting
 
@@ -221,6 +244,7 @@ out entirely — only their *dispatch* is tested. The verbs that need a live pro
 | `mio: mihomo has already started` / `mihomo is not running` | `pgrep -x mihomo` | you are out of step with reality: `mio restart`. After a crash macOS DNS may still point at mihomo, which just looks like no DNS: `sudo networksetup -setdnsservers "$(cat ~/.local/state/mihomo/network-service)" Empty` |
 | `no providers file at …` | — | `cp config/providers.example.yaml user/providers.yaml`, then paste the URL |
 | `unknown mode …` / `unknown path …` | — | fix `config/borrow.yaml`; `mio build` re-checks |
+| `borrow: engine binary not found at …` | — | `(cd ~/stow/mihomo/engine && go build -o ../bin/mio .)` |
 | `runtime config failed 'mihomo -t'` | the validator output under it | fix the file you just edited |
 | `provider '…' has no real url yet` | — | the placeholder is still in `user/providers.yaml`; mihomo cannot refresh until you paste the URL |
 | `status: FAIL - API controller not responding` | `curl -fsS 127.0.0.1:9090/version` | `mio restart`; still failing, read the validator output |

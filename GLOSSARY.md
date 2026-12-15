@@ -34,9 +34,10 @@ _Avoid_: take, lift, extract, override
 
 **borrow spec**:
 `config/borrow.yaml` — the whole policy surface, a `borrow:` map of rule blocks.
-Each block maps a dotted `path` to a `mode`; a **provider rule** is complete,
-and `default` is the fallback when a provider has none. There is no yq program
-to write.
+Each block maps a dotted `path` to its **mode**, or to an **operation** map when
+the path needs more than a mode; a **provider rule** is complete, `default` is
+the fallback when a provider has none, and standard YAML merging may construct a
+block without changing that. There is no yq program to write.
 _Avoid_: take spec, lift spec, override, patch
 
 **default rule**:
@@ -54,6 +55,12 @@ How a borrow rule lands: `replace` (the subscription's value wins wholesale) or
 `union` (lists concatenate, subscription entries first, then base's, deduped;
 maps shallow-merge). There is no `keep` — base is already the fallback.
 _Avoid_: strategy, merge type
+
+**operation**:
+A long-form entry in a borrow rule: a map with `mode` plus an optional `to`
+destination path for the borrowed value. The single `path: mode` line is its
+shorthand.
+_Avoid_: transform, directive, action
 
 **overlay**:
 What the borrow spec borrowed out of one provider document

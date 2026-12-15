@@ -12,22 +12,32 @@
 #     default:        the fallback rule for any provider without its own block
 #     <provider>:     a COMPLETE rule for that provider, replacing `default`
 #
-# Each block maps a dotted path to how it is borrowed from the subscription:
-#   replace   the subscription's value replaces base.yaml's wholesale
+# Each block maps a dotted path to how it is borrowed from the subscription.
+# The short form is `path: mode`; the long form is a map with `mode` and an
+# optional `to` destination path:
+#
+#   dns.nameserver:
+#     mode: replace
+#     to: dns.proxy-server-nameserver
+#
+# Modes:
+#   replace   the subscription's value replaces base.yaml's at the destination
 #   union     lists concatenate (subscription first, then base, deduped); maps
 #             shallow-merge with the subscription winning per key; scalars
 #             behave as replace
 #
-# A provider block is NOT merged with `default`. If a provider needs only one
-# mode changed, restate every path it should borrow. To borrow nothing for a
-# provider, give it an empty block (`local: {}`). To share an identical policy,
-# duplicate the block or use a YAML alias (`airport-3: *airport-2`).
+# A provider block is NOT merged with `default` at runtime. If a provider needs
+# only one mode changed, restate every path it should borrow, or construct the
+# block with a standard YAML merge (`<<: *default`) / whole-map alias; explicit
+# keys in the block override merged keys. To borrow nothing for a provider, give
+# it an empty block (`local: {}`).
 #
 # Every provider name in user/providers.yaml must resolve to its own block or
 # to `default`, or `mio build` stops; so does a block naming an unknown
-# provider, a duplicate path in one block, a non-map block, or an unknown
-# missing mode. A path in neither base.yaml nor the subscription cache only
-# warns (provider data drifts). An empty `{}` block is legal and silent.
+# provider, a duplicate path in one block, a non-map block, an unknown
+# long-form key, an empty `to`, or an unknown/missing mode. A path in neither
+# base.yaml nor the subscription cache only warns (provider data drifts). An
+# empty `{}` block is legal and silent.
 #
 # Never borrow dns.listen or dns.proxy-server-nameserver: base.yaml owns this
 # machine's resolver socket and its port.
@@ -66,5 +76,15 @@ borrow:
   # Example: borrow nothing for this provider — base.yaml is the whole config.
   # `local: {}`
 
-  # Example: identical policy to airport-1 via a whole-map YAML alias.
-  # `airport-2: *airport-1`
+  # Example: identical policy to airport-1 via a whole-map YAML alias, or
+  # inherit and override one path with a YAML merge:
+  #   airport-2: *airport-1
+  #   airport-3:
+  #     <<: *airport-1
+  #     dns.nameserver: replace
+  #
+  # Example: relocate one borrowed value (long form):
+  #   airport-4:
+  #     dns.nameserver:
+  #       mode: replace
+  #       to: dns.proxy-server-nameserver

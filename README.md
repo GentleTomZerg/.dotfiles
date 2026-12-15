@@ -46,7 +46,7 @@ curl -fsS https://github.com >/dev/null && echo "network ok"
 
 ```bash
 # Formulae (no --cask)
-brew install mihomo yq bats-core yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
+brew install mihomo yq bats-core go yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
   btop starship stow lazygit tlrc p7zip lsd
 
 # Casks (require --cask)
@@ -65,7 +65,7 @@ brew link ffmpeg-full imagemagick-full -f --overwrite   # both are keg-only
 **CHECK** —
 
 ```bash
-for f in mihomo yq bats-core yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
+for f in mihomo yq bats-core go yazi zellij fzf zoxide fd uv neovim direnv fastfetch \
          btop starship stow lazygit tlrc p7zip lsd; do
   brew list --versions "$f" >/dev/null 2>&1 && echo "OK   $f" || echo "MISS $f"
 done
@@ -84,11 +84,12 @@ Every name must print `OK`. (If `tldr` was ever installed, `brew uninstall tldr`
 ```bash
 # Official repos (extra)
 sudo pacman -S \
-  go-yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch btop \
+  go go-yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch btop \
   starship stow lazygit tldr 7zip unzip lsd
 
 # go-yq is mikefarah's Go yq (installs the `yq` binary) — `mio` renders config
-# with mikefarah yq syntax, so the Python `yq` wrapper will not do.
+# with mikefarah yq syntax, so the Python `yq` wrapper will not do. `go` builds
+# the small borrow engine in mihomo/engine/ (see Phase 4).
 
 sudo pacman -S ttf-firacode-nerd ttf-jetbrains-mono-nerd noto-fonts-cjk noto-fonts-emoji
 
@@ -105,7 +106,7 @@ yay -S python-pywal16
 **CHECK** —
 
 ```bash
-pacman -Q go-yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch btop \
+pacman -Q go go-yq yazi zellij fzf zoxide fd uv neovim direnv fastfetch btop \
   starship stow lazygit tldr 7zip unzip lsd \
   ttf-firacode-nerd ttf-jetbrains-mono-nerd noto-fonts-cjk noto-fonts-emoji \
   wayland hyprland rofi cliphist waybar hyprpaper hypridle hyprlock slurp grim
@@ -260,7 +261,7 @@ zsh vi-mode is configured in `zshrc/.zshrc`; in the macOS terminal, copy/paste u
 
 ## Phase 4 — Proxy (mihomo)
 
-> [`mihomo/README.md`](mihomo/README.md) is the map and [`mihomo/SPEC.md`](mihomo/SPEC.md) the design. `config/base.yaml` is a publishable skeleton (empty `proxy-providers`, `include-all` groups, TUN + DNS); the subscription lives in the **gitignored** `user/providers.yaml`; `config/borrow.yaml` says which of its keys get borrowed. `mio build` merges base + active providers + the borrowed overlay with `yq`, hands the result to `mihomo -t`, and writes it to `~/.local/state/mihomo/runtime.yaml` — **outside the repo, because it contains your token**.
+> [`mihomo/README.md`](mihomo/README.md) is the map and [`mihomo/SPEC.md`](mihomo/SPEC.md) the design. `config/base.yaml` is a publishable skeleton (empty `proxy-providers`, `include-all` groups, TUN + DNS); the subscription lives in the **gitignored** `user/providers.yaml`; `config/borrow.yaml` says which of its keys get borrowed. The borrow engine is a small Go program in `mihomo/engine/` — build it once per machine with `(cd ~/stow/mihomo/engine && go build -o ../bin/mio .)`. `mio build` borrows through that engine, merges base + active providers + the borrowed overlay with `yq`, hands the result to `mihomo -t`, and writes it to `~/.local/state/mihomo/runtime.yaml` — **outside the repo, because it contains your token**.
 
 > `mio` is a sourced shell function (it must be able to export proxy variables into your shell), so the runbook sources `~/stow/mihomo/mio.sh` explicitly rather than relying on a fresh login.
 

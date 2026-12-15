@@ -12,16 +12,21 @@
 # every build and is skipped; an unknown mode stops `mio build`.
 #
 # Shape: `borrow.<provider>` (or `borrow.default`) maps a dotted path to its
-# mode. A provider block is a COMPLETE rule, not merged with `default`: when a
-# provider has its own block, that block is all it borrows; `default` is only
-# the fallback for a provider with no block. `{}` is legal and means "borrow
-# nothing". See config/borrow.yaml.example for a filled-out template.
+# mode (short form), or to a map with `mode` and an optional `to` destination
+# path when the value should land somewhere else (long form). A provider block
+# is a COMPLETE rule, not merged with `default`: when a provider has its own
+# block, that block is all it borrows; `default` is only the fallback for a
+# provider with no block. `{}` is legal and means "borrow nothing". Standard
+# YAML merging (`<<: *default`) may construct a block at parse time; explicit
+# keys in the block override merged keys. See config/borrow.yaml.example for a
+# filled-out template.
 #
 # This file is ours, not the airport's, so a mistake in it is an error: a block
 # naming no provider in user/providers.yaml, a known provider with neither a
-# block nor a default, a duplicate path in one block, a non-map block, or an
-# unknown/missing mode stops `mio build` before anything is merged. Provider
-# data drifting is the other direction and stays a warning.
+# block nor a default, a duplicate path in one block, a non-map block, an
+# unknown long-form key, an empty `to`, or an unknown/missing mode stops
+# `mio build` before anything is merged. Provider data drifting is the other
+# direction and stays a warning.
 #
 # Never borrowed: dns.listen and dns.proxy-server-nameserver. They describe this
 # machine's resolver socket, not the airport, so base.yaml owns both and the

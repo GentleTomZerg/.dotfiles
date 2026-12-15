@@ -66,9 +66,13 @@ Nothing derived is written into the repo. The repo holds **no secret**; the only
 │   └── providers.yaml            🔒 gitignored · your token · `active:` lives here
 ├── lib/
 │   ├── common.sh                 env defaults, die/warn, log path
-│   ├── borrow.sh                 borrow: engine (union/replace + strict validation)
+│   ├── borrow.sh                 thin seam: locates bin/mio and calls `borrow`
 │   ├── build.sh                  merge → validate → write $MIHOMO_STATE
 │   └── proxy.sh                  start/stop/status/env/switch
+├── engine/                       Go module `mio`: borrow engine + `mio borrow` adapter
+│   ├── main.go                   argv/files/writers/exit adapter
+│   └── borrow/                   Validate / Plan module + Go tests
+├── bin/mio                       🔒 gitignored · go build -o ../bin/mio .
 └── tests/
     ├── fixtures/{base.yaml,provider-a.yaml,provider-b.yaml,borrow-*.yaml}
     ├── borrow.bats
@@ -84,14 +88,18 @@ $HOME/.local/state/mihomo/
 
 ### 3.3 `config/borrow.yaml`
 
-`config/borrow.yaml` is the whole policy surface. It is one `borrow:` map keyed
-by provider name plus `default`, and each block maps a dotted path to its mode:
+`config/borrow.yaml` is the whole policy surface, a flat map: one `borrow:` map
+keyed by provider name plus `default`, and each block maps a dotted path to its
+mode (short form), or to an operation map `{mode, to}` when the borrowed value
+lands at a different path (long form):
 
 ```yaml
 borrow:
   default:
     hosts: union
-    dns.nameserver: replace
+    dns.nameserver:
+      mode: replace
+      to: dns.proxy-server-nameserver   # long form relocates the borrowed value
     dns.default-nameserver: replace
     dns.nameserver-policy: union
     dns.fake-ip-filter: union
@@ -103,31 +111,21 @@ borrow:
 ```
 
 `config/borrow.yaml.example` is the annotated template (copied to
-`config/borrow.yaml` to start over) showing a complete provider rule, an empty
-block and a whole-map YAML alias.
+`config/borrow.yaml` to start over) showing a complete provider rule live and,
+in comments, an empty block, long-form `to`, and whole-map YAML alias /
+`<<: *default` merge sharing. Standard YAML merge keys are expanded at parse
+time, so a merged provider block is still a complete rule; explicit keys
+override merged keys.
 
 Rules:
 
 - `mode: replace` — the subscription's value replaces base's at `path`, wholesale.
 - `mode: union` — **subscription entries first, then base's**, consistent with "later wins" everywhere else in this system. Lists concatenate in that order and dedupe (first occurrence kept, so a subscription entry shadows an identical base entry); maps shallow-merge with the subscription winning per key; scalars behave as `replace`.
 - **Only two modes.** No `keep`: base is already the fallback, because a path the subscription does not supply is simply omitted from the overlay and base's value stands.
-- **Complete provider rule, `default` fallback.** `borrow.<name>` is that provider's whole rule; `borrow.default` is used only when a provider has no block of its own. There is no merge: to change one mode a provider restates every path it borrows, and removing a path is just omitting it. `{}` is legal and silent ("borrow nothing"). `default` is optional when every known provider has a block; every known provider must resolve to its own block or to `default`, or the build stops.
-- **Severity follows ownership.** The cache is the airport's data, so drift in it is a warning. `borrow.yaml` is ours, so a mistake in it is a hard failure: a malformed rule (empty path, duplicate path in one block, unknown or missing mode, non-map block) in **any** block — including an inactive provider — a block naming no provider in `providers.yaml`, and a known provider with neither a block nor `default` all stop `mio build` before anything is merged. Duplicate map keys are checked explicitly because yq v4.54.1 accepts them and lets the last win.
-- **One seam (#43).** `lib/borrow.sh` exposes one function with two actions:
-  `mi_borrow validate SPEC KNOWN_NAMES` (spec-only lint, diagnostics on stderr,
-  empty stdout, exit 0/1) and
-  `mi_borrow plan BASE SUB SPEC PROVIDER KNOWN_NAMES OUT` (validates the whole
-  spec, resolves one provider's rule, warns on unknown paths, writes the overlay
-  to `OUT`, prints the applied level `default`/`provider` on stdout, diagnostics
-  on stderr, exit 0/1). `KNOWN_NAMES` is one newline-separated argument; the
-  module never reads `providers.yaml`. Both actions come from one evaluation of
-  one yq program, so validation, warnings, resolution and overlay cannot
-  disagree; the orphan-provider check lives in the module. `build.sh` calls
-  `plan` once per active provider (passing an empty `{}` document when the cache
-  is absent), with no hidden environment variable and no required call order.
-  The applied rule is reported by the same call (#42): the `mio build` line gains
-  `(provider borrow)` when the provider's own block applied and stays quiet when
-  `default` did.
+- **Long form (`mode`, `to`).** A path entry may be a map with `mode` plus an optional `to` destination path; the short `path: mode` line is its sugar. The provider value is read at `path` and lands at `to` (default `path`); `union` merges against base's value at the destination. An unknown long-form key or an empty/non-string `to` is a hard failure. `filter`/`only` style transforms are deferred until a real rule needs them.
+- **Complete provider rule, `default` fallback.** `borrow.<name>` is that provider's whole rule; `borrow.default` is used only when a provider has no block of its own. There is no runtime merge: to change one mode a provider restates every path it borrows, or constructs the block with standard YAML `<<: *default` / a whole-map alias (parse-time expansion, explicit keys override), and removing a path is just omitting it. `{}` is legal and silent ("borrow nothing"). `default` is optional when every known provider has a block; every known provider must resolve to its own block or to `default`, or the build stops.
+- **Severity follows ownership.** The cache is the airport's data, so drift in it is a warning. `borrow.yaml` is ours, so a mistake in it is a hard failure: a malformed rule (empty path, duplicate path in one block, unknown or missing mode, unknown long-form key, empty `to`, non-map block) in **any** block — including an inactive provider — a block naming no provider in `providers.yaml`, and a known provider with neither a block nor `default` all stop `mio build` before anything is merged. Duplicate explicit keys are collected by the engine rather than left to YAML decode order.
+- **One seam (#43), implemented in Go.** The borrow engine is the Go module `mihomo/engine` (`mio`): its deep module interface is `borrow.Validate(spec, known)` and `borrow.Plan(Request) (Result, error)`, both pure functions over bytes (no files, env, or process state); `main.go` is a thin process adapter owning argv, file reads/writes, diagnostics and exit codes. `lib/borrow.sh` is a thin shell wrapper that locates the repo-local gitignored `bin/mio` (built once with `go build -o ../bin/mio .`; missing binary fails with that command) and invokes `mio borrow validate|plan`. The two shell actions remain: `mi_borrow validate SPEC KNOWN_NAMES` (spec-only lint, diagnostics on stderr, empty stdout, exit 0/1) and `mi_borrow plan BASE SUB SPEC PROVIDER KNOWN_NAMES OUT` (validates the whole spec, resolves one provider's rule, warns on unknown paths, writes the overlay to `OUT`, prints the applied level `default`/`provider` on stdout, diagnostics on stderr, exit 0/1). `KNOWN_NAMES` is one newline-separated argument; the module never reads `providers.yaml`. Both actions share one validation implementation, so validation, warnings, resolution and overlay cannot disagree; the orphan-provider check lives in the module. `build.sh` calls `plan` once per active provider (passing an empty `{}` document when the cache is absent), with no hidden environment variable and no required call order. The applied rule is reported by the same call (#42): the `mio build` line gains `(provider borrow)` when the provider's own block applied and stays quiet when `default` did.
 - A borrow rule whose path the subscription lacks is a **no-op**, not an error.
 - Validation splits by whose data is missing. A `path` in neither `base.yaml` nor the cache is a **warning on every build**, and the entry is skipped: provider schemas drift, and refusing to launch over a key someone else stopped shipping is the wrong trade. An unknown or missing `mode`, an empty path, a duplicate path or another spec mistake is still a **hard failure** that stops `mio build` before the binary is asked anything.
 - **Ownership rule** (settled while getting the e-ix subscription to work): base owns *this machine* — ports, TUN, `dns.listen`, `dns.proxy-server-nameserver` — and borrow rules name what is borrowed from *the provider's network* — resolvers, node hostnames, filters. The two DNS keys are therefore never borrowed, and the port they share is base's to choose. Borrowing `proxy-server-nameserver` without also owning `listen` is what a cross-file coupling looks like: the borrowed value names a socket that base may not have created.
@@ -161,7 +159,7 @@ Rules:
 ```text
 mio build <provider>
   read config/base.yaml + user/providers.yaml + config/borrow.yaml
-  for each active provider: mi_borrow plan ... → overlay.<provider>.yaml
+  for each active provider: mi_borrow plan ... (Go engine) → overlay.<provider>.yaml
   merge base * providers(active only) * overlay      (later wins)
   write $MIHOMO_STATE/runtime.<provider>.yaml  (tmp + mv; a killed build leaves no half config)
   mihomo -t -d $MIHOMO_HOME -f <runtime>              (hard fail, prints validator output)
@@ -177,6 +175,8 @@ mio build <provider>
 | `validate.bats` | unknown/missing `mode` → hard fail; empty path, non-map block, duplicate path → hard fail; malformed rule in an inactive provider → hard fail naming the block; orphan provider block → hard fail listing known providers; provider with no block and no `default` → hard fail; a `path` in neither document → warning on stderr, build proceeds; absent-but-declared path → silent no-op; empty provider block → legal and silent |
 | `switch.bats` | `active:` rewrite, name without a block → error, non-active provider's stale cache never read, missing borrow spec points at `borrow.yaml.example`, orphan provider block → error, a malformed rule for an inactive provider → error, the provider's complete rule borrowed into `overlay.<name>.yaml` with `(provider borrow)` provenance, default fallback line unmarked |
 | `cli.bats` | verb dispatch, unknown verb, `mio env` output shape, unset env errors |
+
+`cd mihomo/engine && go test ./...` covers the borrow module interface (`borrow.Validate`/`borrow.Plan`), the CLI adapter, and v2 long-form / YAML-merge rules, offline. `bats` drives `mi_borrow`, so build `bin/mio` first (`cd mihomo/engine && go build -o ../bin/mio .`).
 
 `start`/`stop`/`status` are **not** tested — privileged and network-bound. README says so.
 
@@ -288,3 +288,12 @@ Repo edits that ride along (done):
     is the annotated template; the build's info lines and the multi-provider
     winner lines use the `borrow:` prefix; `overlay.<provider>.yaml` keeps its
     name for the generated overlay.
+13. **Borrow engine v2 in Go (ADR 0001).** The borrow policy is now evaluated
+    by the pure Go module `mihomo/engine/borrow` (`Validate`, `Plan`) behind a
+    thin `mio borrow` CLI adapter; `lib/borrow.sh` only locates and calls the
+    repo-local gitignored `bin/mio` and fails with the build command if it is
+    missing. The spec stays a flat map with an added long form (`mode` + `to`)
+    and standard YAML `<<` merge/alias construction; unknown long-form keys and
+    empty `to` are hard failures. `filter`/`only` transforms remain deferred.
+    `build.sh`/`proxy.sh`/`mio.sh` stay shell; the binary is laid out as `mio
+    <subcommand>` so later verbs can migrate without a second rewrite.

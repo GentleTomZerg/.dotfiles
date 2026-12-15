@@ -6,6 +6,8 @@
 # mihomo: the only thing never committed is your subscription (it carries a token).
 # Everything derived from it is built into ~/.local/state/mihomo/, outside the repo.
 /mihomo/user/
+# built borrow-engine binary (go build -o ../bin/mio . in engine/)
+/mihomo/bin/
 # pi - auto-generated files (not managed by stow)
 /pi/.pi/agent/npm/node_modules/
 /pi/.pi/agent/npm/package-lock.json
