@@ -40,6 +40,7 @@ ZVM_VI_INSERT_ESCAPE_BINDKEY=jj
 ZVM_LINE_INIT_MODE=$ZVM_MODE_INSERT
 
 # Env Variables
+export PATH="$HOME/.local/bin:$PATH"
 export EDITOR='nvim'
 if [[ "$(uname)" == "Darwin" ]]; then
 	export PUPPETEER_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -61,8 +62,6 @@ alias tk="tmux kill-session -t"
 unalias cp
 
 # My Configurations
-source ~/stow/mihomo/mio.sh
-
 # Update pacman mirror list
 function update_pacmirror() {
 	sudo reflector --latest 10 --sort rate --protocol https --country China | sudo tee /etc/pacman.d/mirrorlist
